@@ -3240,7 +3240,7 @@ static void ProbeAndResetColdBoot24GHzDonglesOnce() {
         if (t.node != NULL && !HidUsb_IsDevice(t.node) && !HidUsb_HasActiveVidPid(t.vid, t.pid)) {
             const bool ok = ResetDeviceSerialized(t.node);
             LogInfo("[HID-COLD] Reset %s VID=0x%04X PID=0x%04X (c=%u p=%u d=%d) -> ok=%d",
-                    t.wired ? "mando HID" : "dongle 2.4GHz", t.vid, t.pid, t.ctrlIdx, t.port, t.depth, ok ? 1 : 0);
+                    t.wired ? "HID pad" : "dongle 2.4GHz", t.vid, t.pid, t.ctrlIdx, t.port, t.depth, ok ? 1 : 0);
             if (ok) {
                 coldHold.MarkReset();
                 Sleep(300u);

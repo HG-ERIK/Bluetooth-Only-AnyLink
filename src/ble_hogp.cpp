@@ -213,7 +213,7 @@ static void StartEncryption() {
     g_sendCmd(HCI_OP_LE_START_ENCRYPTION, params, sizeof(params));
     g_state = BLE_SMP_ENCRYPT;
     LogInfo("[BLE-SMP] LE_Start_Encryption handle=0x%04X (%s).",
-            g_handle, g_haveLtk ? "LTK guardada" : "STK Just Works");
+            g_handle, g_haveLtk ? "saved LTK" : "STK Just Works");
 }
 
 static void GattReportCb(const u8* report, u16 len);
