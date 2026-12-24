@@ -10,8 +10,6 @@ public:
     void Reset();
 
     u16  GetFrameBytes() const { return m_frameBytes; }
-    u8   GetBitpool() const { return m_bitpool; }
-    int  GetSampleRate() const { return m_sampleRate; }
     bool IsJointStereo() const { return m_jointStereo; }
 
     u16 EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16 outCap);

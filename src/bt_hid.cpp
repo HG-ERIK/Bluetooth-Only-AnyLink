@@ -164,7 +164,6 @@ static BtHidTransport g_tr;
 static AudioCapture* g_btAudioCapture = NULL;
 static volatile LONG g_btDs4AudioEnabled = 0;
 static SbcEncoder    g_btDs4Sbc;
-static bool          g_btDs4SbcConfigured = false;
 static DWORD         g_lastDs4AudioMs = 0;
 static BtHidSlot      g_slots[BT_HID_MAX_SLOTS];
 static volatile LONG  g_generation = 0;

@@ -65,9 +65,7 @@ const Setting kSettings[] = {
     SETTING("audio_low_latency", lowLatency,    1,   0),
     SETTING("bt_boot_guard_sec", bootGuardSec,  60,  20),
     SETTING("hid_enabled",       usbPads,       1,   1),
-    SETTING("safe_mode",         safeMode,      1,   0),
-    SETTING("bt_last_ctrl",      lastCtrl,      255, 255),
-    SETTING("bt_last_port",      lastPort,      255, 255)
+    SETTING("safe_mode",         safeMode,      1,   0)
 };
 const int kSettingCount = sizeof(kSettings) / sizeof(kSettings[0]);
 

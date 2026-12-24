@@ -106,7 +106,6 @@ void BleGattClient::Reset() {
     m_mapFn = 0;
     m_reportFn = 0;
     m_state = ST_IDLE;
-    m_mtu = 23;
     m_hidStart = 0;
     m_hidEnd = 0;
     m_reportValue = 0;
@@ -222,7 +221,6 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
     if (!pdu || len == 0) return;
     switch (pdu[0]) {
         case BLE_ATT_MTU_RSP:
-            m_mtu = (len >= 3) ? BleReadLe16(pdu + 1) : 23;
             m_hidStart = 0x0001u;
             m_hidEnd = 0xFFFFu;
             RequestChars(m_hidStart);

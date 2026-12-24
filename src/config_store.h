@@ -36,8 +36,6 @@ struct AnyLinkConfig {
     u8 bootGuardSec;      // no Bluetooth work this long after a cold boot, 0 = off
     u8 usbPads;           // claim wired controllers the console does not know
     u8 safeMode;          // no kernel hooks: no controllers in games, no sound
-    u8 lastCtrl;          // USB port the dongle was last seen on, 255 = unknown
-    u8 lastPort;
     char lastAudioMac[18];
     int savedDeviceCount;
     SavedBtDevice savedDevices[kMaxSavedBtDevices];

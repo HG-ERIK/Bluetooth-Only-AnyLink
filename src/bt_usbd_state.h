@@ -11,11 +11,6 @@ struct BtUsbdCallbackPolicy {
         return false;
     }
 
-    static bool IsStaleCompletion(uint32_t completionGen, uint32_t activeGen, bool attached) {
-        if (!attached || activeGen == 0u) return true;
-        if (completionGen != 0u && completionGen != activeGen) return true;
-        return false;
-    }
 
     static uint32_t NextAttachGen(uint32_t current) {
         uint32_t n = current + 1u;
@@ -50,33 +45,14 @@ struct BtUsbdNodeIdentity {
     uint32_t activeNode;
     uint32_t attachGen;
     bool     attached;
-    uint32_t staleRemovesIgnored;
 
     static BtUsbdNodeIdentity Empty() {
         BtUsbdNodeIdentity s;
         s.activeNode = 0u;
         s.attachGen = 0u;
         s.attached = false;
-        s.staleRemovesIgnored = 0u;
         return s;
     }
 
-    bool HandleAdd(uint32_t node) {
-        if (node == 0u) return false;
-        if (attached && activeNode == node) return false;
-        activeNode = node;
-        attachGen = BtUsbdCallbackPolicy::NextAttachGen(attachGen);
-        attached = true;
-        return true;
-    }
 
-    bool HandleRemove(uint32_t node, uint32_t removeGen = 0u) {
-        if (BtUsbdCallbackPolicy::IsStaleRemove(activeNode, attachGen, attached, node, removeGen)) {
-            ++staleRemovesIgnored;
-            return false;
-        }
-        attached = false;
-        activeNode = 0u;
-        return true;
-    }
 };

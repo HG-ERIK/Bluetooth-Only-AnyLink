@@ -15,7 +15,6 @@ static const u32 kAudioRingShorts = static_cast<u32>(kAudioRingStereoSamples) * 
 
 typedef void (*PfnMecCallback)(PVOID pContext);
 typedef struct _XAUDIO_MEC_CLIENT_DESC {
-    PfnMecCallback pCallback;
     PVOID          pContext;
 } XAUDIO_MEC_CLIENT_DESC;
 
@@ -27,8 +26,6 @@ namespace {
 __declspec(align(128)) static float g_mecFrame[kAudioInputChannels * kAudioFrameSamples];
 
 static short g_mecMixed[kAudioFrameSamples * 2];
-static short g_mecUsbMixed[kAudioFrameSamples * 2];
-static short g_mec6Mixed[kAudioFrameSamples * 6];
 
 struct AudioCaptureState {
     volatile LONG mecActive;
@@ -45,11 +42,8 @@ struct AudioCaptureState {
     volatile LONG maxPeakSeen;
     volatile LONG levelLeft;
     volatile LONG levelRight;
-    DWORD         firstFrameTickMs;
 
     volatile LONG probeState;
-    float         probeFL[8];
-    float         probeFR[8];
 
     short ring[kAudioRingShorts];
     volatile LONG writePos;
@@ -95,7 +89,6 @@ static float SoftLimitSample(float x) {
 
 static void MecAudioCallback(PVOID /*pContext*/) {
     InterlockedIncrement(&g_audio.inCallback);
-    bool capturedThisFrame = false;
     __try {
     do {
     if (InterlockedCompareExchange(&g_audio.mecActive, 0, 0) == 0) {
@@ -109,11 +102,9 @@ static void MecAudioCallback(PVOID /*pContext*/) {
     if (fnCapture(hClient, g_mecFrame) < 0) {
         break;
     }
-    capturedThisFrame = true;
 
     const LONG n = InterlockedIncrement(&g_audio.capturedFrames);
     if (n == 1) {
-        g_audio.firstFrameTickMs = AnyLink_NowMs();
     }
 
     const LONG vol     = InterlockedCompareExchange(&g_audio.volumePercent, 0, 0);
@@ -164,8 +155,6 @@ static void MecAudioCallback(PVOID /*pContext*/) {
         }
         if (peak > 0.01f) {
             for (int i = 0; i < 8; ++i) {
-                g_audio.probeFL[i] = g_mecFrame[0 * kAudioFrameSamples + i];
-                g_audio.probeFR[i] = g_mecFrame[1 * kAudioFrameSamples + i];
             }
             InterlockedExchange(&g_audio.probeState, 1);
         }
@@ -235,7 +224,6 @@ bool AudioCapture::Initialize() {
         }
 
         XAUDIO_MEC_CLIENT_DESC desc;
-        desc.pCallback = MecAudioCallback;
         desc.pContext  = NULL;
         g_audio.mecHandle = NULL;
 

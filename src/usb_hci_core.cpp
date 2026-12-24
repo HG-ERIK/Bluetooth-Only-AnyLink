@@ -7,20 +7,19 @@ struct HciAllowEntry {
     u16 vid;
     u16 pid;
     u32 quirks;
-    u8  familyHint;
     const char* name;
 };
 
 const HciAllowEntry kAllow[] = {
-    { 0x0BDA, 0x8771, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, 2, "Realtek RTL8761B/BU (0BDA:8771)" },
-    { 0x2B89, 0x6275, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, 2, "UGREEN Bluetooth 5.0 RTL8761BU (2B89:6275)" },
-    { 0x0BDA, 0xB00C, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, 2, "Realtek RTL8761BU (0BDA:B00C)" },
+    { 0x0BDA, 0x8771, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, "Realtek RTL8761B/BU (0BDA:8771)" },
+    { 0x2B89, 0x6275, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, "UGREEN Bluetooth 5.0 RTL8761BU (2B89:6275)" },
+    { 0x0BDA, 0xB00C, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, "Realtek RTL8761BU (0BDA:B00C)" },
     { 0x0A12, 0x0001, BT_QUIRK_CSR_FAKE_CLONE | BT_QUIRK_FIXUP_BUFFER_SIZE |
-                      BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, 1, "CSR8510 / clone 4.0 (0A12:0001)" },
-    { 0x33FA, 0x0001, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, 5, "Barrot BR8041/BR8651 (33FA:0001)" },
-    { 0x33FA, 0x0010, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, 5, "Barrot BR8554 (33FA:0010)" },
+                      BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, "CSR8510 / clone 4.0 (0A12:0001)" },
+    { 0x33FA, 0x0001, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, "Barrot BR8041/BR8651 (33FA:0001)" },
+    { 0x33FA, 0x0010, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, "Barrot BR8554 (33FA:0010)" },
     { 0x10D7, 0xB012, BT_QUIRK_ACTIONS_ATS2851 | BT_QUIRK_FIXUP_BUFFER_SIZE |
-                      BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, 0, "Actions ATS2851 (10D7:B012)" },
+                      BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, "Actions ATS2851 (10D7:B012)" },
 };
 
 static u16 Le16(const u8* p) {
@@ -286,7 +285,6 @@ void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen,
             }
             if (static_cast<u32>(r->len) < total) break;
             if (emit) emit(ctx, r->buf, static_cast<u16>(total));
-            ++r->packets;
             const u16 remain = static_cast<u16>(static_cast<u32>(r->len) - total);
             if (remain > 0u) memmove(r->buf, r->buf + total, remain);
             r->len = remain;

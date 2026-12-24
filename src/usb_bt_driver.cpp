@@ -100,18 +100,11 @@ static const u8  HCI_EVT_COMMAND_STATUS            = 0x0Fu;
 static const u8  HCI_EVT_INQUIRY_RESULT_RSSI       = 0x22u;
 static const u8  HCI_EVT_EXT_INQUIRY_RESULT        = 0x2Fu;
 
-typedef struct _XBOX_KRNL_VERSION_BT {
-    WORD Major;
-    WORD Minor;
-    WORD Build;
-    WORD Qfe;
-} XBOX_KRNL_VERSION_BT, *PXBOX_KRNL_VERSION_BT;
 
 extern "C" {
     VOID __cdecl XapiThreadStartup(VOID (__cdecl *StartRoutine)(VOID*), VOID* StartContext);
     DWORD __stdcall ExCreateThread(PHANDLE pHandle, DWORD dwStackSize, LPDWORD lpThreadId, PVOID apiThreadStartup,
                                    LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlagsMod);
-    extern PXBOX_KRNL_VERSION_BT XboxKrnlVersion;
 }
 
 #pragma pack(push, 1)
@@ -284,7 +277,6 @@ struct DriverGlobalState {
     UsbdQueueCloseEndpoint_fn     p_CloseEndpoint;
     UsbdRegisterDriverObject_fn   p_RegisterDriverObject;
     UsbdUnregisterDriverObject_fn p_UnregisterDriverObject;
-    UsbdGetDeviceSpeed_fn         p_GetDeviceSpeed;
     UsbdResetDevice_fn            p_ResetDevice;
     UsbdGetRootHubDeviceNode_fn   p_GetRootHubDeviceNode;
     UsbdGetPortDeviceNode_fn      p_GetPortDeviceNode;
@@ -295,23 +287,10 @@ struct DriverGlobalState {
     volatile LONG        deviceAttachLock;
     volatile LONG        attachedViaColdBoot;
     volatile LONG        coldBootProbeActive;
-    u8                   coldCtrl;
-    u8                   coldPort;
-    volatile LONG        coldPortValid;
     u8                   learnedCtrl;
     u8                   learnedPort;
     volatile LONG        learnedPortValid;
-    volatile LONG        audioMatchVidPid[4];
-    u16                  hidObsVid;
-    u16                  hidObsPid;
-    u8                   hidObsSub;
-    u8                   hidObsProto;
     volatile LONG        xinObsSig;
-    u16                  xinObsVid;
-    u16                  xinObsPid;
-    u8                   xinObsDevClass;
-    u8                   xinObsDevSub;
-    u8                   xinObsDevProto;
     volatile LONG        aicSemiObsSig;
     volatile LONG        aicSemiObsPending;
     u16                  aicSemiObsVid;
@@ -333,12 +312,10 @@ struct DriverGlobalState {
     volatile LONG        coldCooldownUntilMs;
     volatile LONG        hciRecoverAttempts;
     volatile LONG        hciRecoverCooldownUntilMs;
-    DWORD                workerStartTicks;
     volatile LONG        bootGuardEnabled;
     volatile LONG        bootGuardReady;
     volatile LONG        bootGuardLogged;
     DWORD                bootGuardUntilMs;
-    DWORD                attachCompletedAtMs;
     volatile LONG        runtimeStallRecoveryPending;
     volatile LONG        runtimeRecoveryCount;
     DWORD                runtimeRecoveryLastMs;
@@ -355,9 +332,6 @@ struct DriverGlobalState {
     volatile LONG        hciReadyStableSinceMs;
     volatile LONG        btActivityDepth;
     volatile LONG        resetReenumPending;
-    volatile LONG        staleRemoveLogNode;
-    volatile LONG        staleRemoveLogActive;
-    volatile LONG        staleRemoveLogGen;
 
     void*         device;
     u32           bulkInHandle;
@@ -425,7 +399,6 @@ struct DriverGlobalState {
     u8           matchedIfClass;
     u8           matchedIfSubClass;
     u8           matchedIfProtocol;
-    u8           lastAttachReason;
     u32           hciCmdTimeoutOverrideMs;
 
     CRITICAL_SECTION   lock;
@@ -462,7 +435,6 @@ struct DriverGlobalState {
     int                pcmStageShorts;
     DWORD              lastA2dpTickMs;
     u32                a2dpPktsSent;
-    u32                a2dpPktsFailed;
     DWORD              a2dpStreamStartMs;
     LONGLONG           a2dpPerfFreq;
     LONGLONG           a2dpStreamStartQpc;
@@ -472,7 +444,6 @@ struct DriverGlobalState {
     u32                a2dpCredStalls;
     u32                a2dpPcmStalls;
     u32                a2dpLatencyTrims;
-    u32                a2dpDriftDrops;
     u32                a2dpYieldStreak;
     u16                a2dpPeakPcm;
     u32                resamplePhase;
@@ -482,7 +453,6 @@ struct DriverGlobalState {
     bool               a2dpInTitlePause;
     bool               a2dpPrebufPending;
     DWORD              a2dpPrebufStartMs;
-    DWORD              a2dpLastTelemetryMs;
     bool               a2dpSilenceReady;
     u16                a2dpSilenceFrameBytes;
     u8                 a2dpSilence[752];
@@ -505,7 +475,6 @@ static volatile LONG g_bootGuardConfigured = 0;
 static volatile LONG g_btRecoverCycles = 0;
 static volatile LONG g_btRecoverExhaustedNotified = 0;
 static volatile LONG g_btRecoverStoppedLogged = 0;
-static volatile LONG g_btActivityEndMs = 0;
 static volatile LONG g_btUsbResetCount = 0;
 static volatile LONG g_btColdReenumCount = 0;
 static BtNotifyPolicy g_btNotifyPolicy;
@@ -609,7 +578,6 @@ struct BtColdRecoverScope {
     BtColdRecoverScope() { InterlockedIncrement(&g_drv.btActivityDepth); }
     ~BtColdRecoverScope() {
         if (InterlockedDecrement(&g_drv.btActivityDepth) == 0) {
-            g_btActivityEndMs = static_cast<LONG>(AnyLink_NowMs());
         }
     }
 };
@@ -664,8 +632,6 @@ static bool BtTryConsumeRecoverCycle(uint32_t& outCycle) {
 static volatile LONG g_audioLowLatency = 0;
 static bool          g_preInitBleEnabled = false;
 static u8            g_preInitAudioQuality = 1u;
-static u8            g_preInitColdCtrl = 0xFFu;
-static u8            g_preInitColdPort = 0xFFu;
 static u32           g_preInitHciCmdTimeoutMs = 0u;
 
 static void FormatBtMac(const u8 bdAddr[6], char outMac[18]) {
@@ -1896,7 +1862,6 @@ static void OpenHciEndpointsAndStart(void* device, const HciUsbIfInfo& info) {
     g_drv.adapterInfo.firmwareState = BT_FW_NOT_ATTEMPTED;
 
     SubmitInterruptInFromDpc();
-    g_drv.attachCompletedAtMs = AnyLink_NowMs();
     g_drv.stage = USB_STAGE_HCI_INIT;
     g_drv.attachLogPending = 1;
 }
@@ -2328,11 +2293,6 @@ static u32 UsbdMatchDeviceCb(
             const u32 sig = (static_cast<u32>(vid) << 16) | pid;
             if (static_cast<u32>(g_drv.xinObsSig) != sig) {
                 g_drv.xinObsSig      = static_cast<LONG>(sig);
-                g_drv.xinObsVid      = vid;
-                g_drv.xinObsPid      = pid;
-                g_drv.xinObsDevClass = devDesc->bDeviceClass;
-                g_drv.xinObsDevSub   = devDesc->bDeviceSubClass;
-                g_drv.xinObsDevProto = devDesc->bDeviceProtocol;
             }
             return 0;
         }
@@ -2361,10 +2321,6 @@ static u32 UsbdMatchDeviceCb(
         }
 
         if (candidateDesc[5] == 0x03u) {
-            g_drv.hidObsVid   = vid;
-            g_drv.hidObsPid   = pid;
-            g_drv.hidObsSub   = candidateDesc[6];
-            g_drv.hidObsProto = candidateDesc[7];
             return 0;
         }
 
@@ -2518,9 +2474,7 @@ static bool AttachUsbDeviceInternal(void* device, bool fromUsbdAddDevice, bool* 
         g_drv.adapterInfo.manufacturerId   = 0u;
         g_drv.adapterInfo.lmpSubversion    = 0u;
         g_drv.adapterInfo.preHciVersion    = 0u;
-        g_drv.adapterInfo.preLmpVersion    = 0u;
         g_drv.adapterInfo.preHciRevision   = 0u;
-        g_drv.adapterInfo.preManufacturerId = 0u;
         g_drv.adapterInfo.preLmpSubversion = 0u;
         g_drv.adapterInfo.postHciVersion   = 0u;
         g_drv.adapterInfo.postLmpVersion   = 0u;
@@ -3428,9 +3382,6 @@ static bool ProbeAndAttachColdBootDongleInner() {
         g_drv.coldLastResetMs = 0u;
     }
     if (foundDepth == 0) {
-        g_drv.coldCtrl = static_cast<u8>(foundCtrl);
-        g_drv.coldPort = static_cast<u8>(foundPort);
-        g_drv.coldPortValid = 1;
     }
 
     const u16 initDelayMs = ResolveInitDelayMs(nodeVid, nodePid);
@@ -3543,7 +3494,6 @@ static bool ProbeAndAttachColdBootDongle() {
         result = false;
     }
     if (InterlockedDecrement(&g_drv.btActivityDepth) == 0) {
-        g_btActivityEndMs = static_cast<LONG>(AnyLink_NowMs());
     }
     const bool didReset =
         (g_btUsbResetCount != resetBefore) ||
@@ -3565,19 +3515,12 @@ static void UsbdRemoveDeviceCb(void* device) {
         if (g_drv.pendingAttachFlag != 0 && device != NULL && device == g_drv.pendingAttachDevice) {
             g_drv.pendingAttachFlag = 0;
             InterlockedExchange(reinterpret_cast<volatile LONG*>(&g_drv.pendingAttachDevice), 0);
-            const void* curActive = BtGetActiveDevice();
-            g_drv.staleRemoveLogNode = static_cast<LONG>(reinterpret_cast<size_t>(device));
-            g_drv.staleRemoveLogActive = static_cast<LONG>(reinterpret_cast<size_t>(curActive));
-            g_drv.staleRemoveLogGen = BtCurrentAttachGen();
             return;
         }
 
         const void* active = BtGetActiveDevice();
         const LONG activeGen = BtCurrentAttachGen();
         if (BtUsbdCallbackPolicy::IsStaleRemove(static_cast<uint32_t>(reinterpret_cast<size_t>(active)), static_cast<uint32_t>(activeGen), active != NULL, static_cast<uint32_t>(reinterpret_cast<size_t>(device)), 0u)) {
-            g_drv.staleRemoveLogNode = static_cast<LONG>(reinterpret_cast<size_t>(device));
-            g_drv.staleRemoveLogActive = static_cast<LONG>(reinterpret_cast<size_t>(active));
-            g_drv.staleRemoveLogGen = activeGen;
             return;
         }
 
@@ -3953,7 +3896,6 @@ static void AppendAudioToStage(int targetSampleRate, int wantShorts = 2048) {
                 g_drv.resamplePrevR);
         g_drv.pcmStageShorts += produced * 2;
         if (targetSampleRate == 48000 && stepQ16 > AUDIO_DRIFT_Q16_ONE && inFrames > produced) {
-            g_drv.a2dpDriftDrops += static_cast<u32>(inFrames - produced);
         }
         if (inFrames < inFramesWant) {
             break;
@@ -4697,9 +4639,7 @@ static bool RunHciInitializationSequenceInner() {
                   "%s", HciVersionToString(hciVer));
         g_drv.adapterInfo.hciVersionStr[sizeof(g_drv.adapterInfo.hciVersionStr) - 1] = '\0';
         g_drv.adapterInfo.preHciVersion      = hciVer;
-        g_drv.adapterInfo.preLmpVersion      = lmpVer;
         g_drv.adapterInfo.preHciRevision     = hciRev;
-        g_drv.adapterInfo.preManufacturerId  = mfgId;
         g_drv.adapterInfo.preLmpSubversion   = lmpSub;
         const char* famTxt = "Generic";
         if (mfgId == 0x005Du || g_drv.adapterInfo.profile.family == CHIPSET_REALTEK) famTxt = "Realtek";
@@ -4898,20 +4838,16 @@ static bool RunHciInitializationSequenceInner() {
     LogInfo("[BT] HCI_Set_Event_Mask (0x0C01): %s.", maskOk ? "OK" : "fallback por defecto");
 
     u8 filterClear = 0x00u;
-    bool filterOk = false;
     if (SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_FILTER, &filterClear, 1, evt, evtLen, 1200) &&
         evtLen >= 6 && evt[5] == 0x00u) {
-        filterOk = true;
     }
 
     u8 inqMode = 0x00u;
-    bool inqModeOk = false;
     const bool standardInquiryQuirk =
         ((g_drv.adapterInfo.quirks & (BT_QUIRK_CSR_FAKE_CLONE | BT_QUIRK_STANDARD_INQUIRY)) != 0u);
     if (standardInquiryQuirk) {
     } else if (SendHciCommandAndWaitComplete(HCI_OP_WRITE_INQUIRY_MODE, &inqMode, 1, evt, evtLen, 1200) &&
         evtLen >= 6 && evt[5] == 0x00u) {
-        inqModeOk = true;
     }
     u8 sspMode = 0x01u;
     bool sspOk = (SendHciCommandAndWaitComplete(HCI_OP_WRITE_SSP_MODE, &sspMode, 1, evt, evtLen, 1000) &&
@@ -5064,7 +5000,6 @@ static void ParseInquiryEvent(const u8* evt, u16 len, BtDiscoveredDevice* list, 
                     list[idx].classOfDevice   = BT_READ_LE24(&evt[codOff]);
                     list[idx].clockOffset     = BT_READ_LE16(&evt[clkOff]);
                     list[idx].rssi            = static_cast<signed char>(evt[rssiOff]);
-                    list[idx].hasRssi         = true;
                     list[idx].isAudioDevice   = IsAudioClassOfDevice(list[idx].classOfDevice);
                 }
             }
@@ -5076,7 +5011,6 @@ static void ParseInquiryEvent(const u8* evt, u16 len, BtDiscoveredDevice* list, 
             list[idx].classOfDevice   = BT_READ_LE24(&evt[11]);
             list[idx].clockOffset     = BT_READ_LE16(&evt[14]);
             list[idx].rssi            = static_cast<signed char>(evt[16]);
-            list[idx].hasRssi         = true;
             list[idx].isAudioDevice   = IsAudioClassOfDevice(list[idx].classOfDevice);
 
             bool gotName = false;
@@ -5446,7 +5380,6 @@ static void RunBluetoothDiscoveryScan() {
             d.name[sizeof(d.name) - 1] = '\0';
             d.classOfDevice = 0x002508u;
             d.rssi = a->rssi;
-            d.hasRssi = true;
             d.isAudioDevice = false;
             d.isBle = true;
             d.bleAddrType = a->addrType;
@@ -5606,27 +5539,6 @@ bool UsbBtDriver::IsBootGuardReady() const {
     return g_drv.bootGuardReady != 0;
 }
 
-void UsbBtDriver::SetColdPort(unsigned char ctrl, unsigned char port) {
-    g_preInitColdCtrl = ctrl;
-    g_preInitColdPort = port;
-    g_drv.coldCtrl = ctrl;
-    g_drv.coldPort = port;
-    g_drv.coldPortValid = (ctrl != 0xFFu && port != 0xFFu) ? 1 : 0;
-    if (ctrl != 0xFFu && port != 0xFFu) {
-        LogInfo("[BT-COLD] Remembered USB port: c=%u p=%u.", ctrl, port);
-    }
-}
-
-bool UsbBtDriver::GetLearnedPort(unsigned char& ctrl, unsigned char& port) {
-    if (g_drv.learnedPortValid == 0) {
-        return false;
-    }
-    ctrl = g_drv.learnedCtrl;
-    port = g_drv.learnedPort;
-    g_drv.learnedPortValid = 0;
-    return (ctrl != 0xFFu && port != 0xFFu);
-}
-
 static bool BootGuardReadyNow() {
     if (g_drv.bootGuardEnabled == 0) return true;
     if (g_drv.bootGuardReady != 0) return true;
@@ -5665,7 +5577,6 @@ static void DisconnectBlePad(const char* mac) {
 
 void UsbBtDriver::WorkerThreadLoop() {
     __try {
-        g_drv.workerStartTicks = AnyLink_NowMs();
         while (g_drv.workerRunning != 0 && g_drv.shuttingDown == 0) {
             {
                 const LONG deferredRem = InterlockedExchange(&g_btDeferredRemoveComplete, 0);
@@ -6158,7 +6069,6 @@ void UsbBtDriver::WorkerThreadLoop() {
                                 static_cast<u16>(sizeof(g_drv.a2dpSilence)), g_drv.a2dpSilenceFrameBytes);
                         g_drv.pcmStageShorts     = 0;
                         g_drv.a2dpPktsSent       = 0;
-                        g_drv.a2dpPktsFailed     = 0;
                         g_drv.pcmCheckLogged     = false;
                         g_drv.a2dpPerfFreq       = GetPerfFreq();
                         g_drv.a2dpStreamStartQpc = GetPerfNow();
@@ -6168,11 +6078,9 @@ void UsbBtDriver::WorkerThreadLoop() {
                         g_drv.a2dpCredStalls     = 0;
                         g_drv.a2dpPcmStalls      = 0;
                         g_drv.a2dpLatencyTrims   = 0;
-                        g_drv.a2dpDriftDrops     = 0;
                         g_drv.a2dpYieldStreak    = 0;
                         g_drv.a2dpStreamStartMs  = AnyLink_NowMs();
                         g_drv.a2dpPeakPcm        = 0;
-                        g_drv.a2dpLastTelemetryMs = 0;
                         g_drv.a2dpInTitlePause   = false;
                         g_drv.a2dpPrebufPending  = true;
                         g_drv.a2dpPrebufStartMs  = g_drv.a2dpStreamStartMs;
@@ -6394,7 +6302,6 @@ void UsbBtDriver::WorkerThreadLoop() {
                                             (txBytes > 4 ? txPayload[4] : 0), (txBytes > 5 ? txPayload[5] : 0));
                                 }
                             } else {
-                                ++g_drv.a2dpPktsFailed;
                                 ++g_drv.a2dpTxFailStreak;
                                 if (g_drv.a2dpTxFailStreak >= 20u && !g_drv.a2dpTxErrorNotified) {
                                     g_drv.a2dpTxErrorNotified = true;
@@ -6525,7 +6432,6 @@ bool UsbBtDriver::Initialize() {
         g_btRecoverStoppedLogged = 0;
         g_btNotifyPolicy.Reset();
         g_cold24GhzProbeDone = 0;
-        g_btActivityEndMs = 0;
         g_btUsbResetCount = 0;
         g_btColdReenumCount = 0;
         g_pBtReportDeviceConnect = NULL;
@@ -6544,10 +6450,7 @@ bool UsbBtDriver::Initialize() {
         g_drv.btStack.Reset();
         g_drv.sbcEncoder.Reset();
         g_drv.btStack.SetAudioQuality(g_preInitAudioQuality);
-        g_drv.coldCtrl = g_preInitColdCtrl;
-        g_drv.coldPort = g_preInitColdPort;
         g_drv.hciCmdTimeoutOverrideMs = g_preInitHciCmdTimeoutMs;
-        g_drv.coldPortValid = (g_preInitColdCtrl != 0xFFu && g_preInitColdPort != 0xFFu) ? 1 : 0;
         g_drv.audioCapture = m_audioCapture;
         InitializeCriticalSection(&g_drv.lock);
         g_drv.lockInit = true;
@@ -6583,14 +6486,13 @@ bool UsbBtDriver::Initialize() {
         g_drv.matchedAltSetting = 0u;
         g_drv.matchedBy = BT_DETECT_NONE;
 
-        const WORD build = (IsMemoryAddressValid(XboxKrnlVersion) ? XboxKrnlVersion->Build : 0);
+        const WORD build = KernelBuild();
         if (!IsSupportedKernelBuild(build)) {
             LogError("[BT] Kernel build %u is not verified; Bluetooth is off.", build);
             return false;
         }
         g_drv.p_AddDeviceComplete      = reinterpret_cast<UsbdAddDeviceComplete_fn>(ResolveModuleExport("xboxkrnl.exe", ORD_USBD_ADD_DEVICE_COMPLETE));
         g_drv.p_CancelAsyncTransfer    = reinterpret_cast<UsbdCancelAsyncTransfer_fn>(ResolveModuleExport("xboxkrnl.exe", ORD_USBD_CANCEL_ASYNC_TRANSFER));
-        g_drv.p_GetDeviceSpeed         = reinterpret_cast<UsbdGetDeviceSpeed_fn>(ResolveModuleExport("xboxkrnl.exe", ORD_USBD_GET_DEVICE_SPEED));
         g_drv.p_GetEndpointDescriptor  = reinterpret_cast<UsbdGetEndpointDescriptor_fn>(ResolveModuleExport("xboxkrnl.exe", ORD_USBD_GET_ENDPOINT_DESCRIPTOR));
         g_drv.p_OpenDefaultEndpoint    = reinterpret_cast<UsbdOpenDefaultEndpoint_fn>(ResolveModuleExport("xboxkrnl.exe", ORD_USBD_OPEN_DEFAULT_ENDPOINT));
         g_drv.p_OpenEndpoint           = reinterpret_cast<UsbdOpenEndpoint_fn>(ResolveModuleExport("xboxkrnl.exe", ORD_USBD_OPEN_ENDPOINT));
@@ -6913,10 +6815,6 @@ void UsbBtDriver::GetAdapterInfo(BtAdapterInfo& outInfo) const {
     } else {
         outInfo = g_drv.adapterInfo;
     }
-    outInfo.dropEvents = static_cast<u32>(g_drv.evtDropped);
-    outInfo.dropAcl    = static_cast<u32>(g_drv.aclDropped) +
-                         g_drv.aclReasm.droppedOversize + g_drv.aclReasm.droppedBad;
-    outInfo.usbErrors  = static_cast<u32>(g_drv.lastUsbError);
 }
 
 bool BtDriver_GetLocalBdAddr(u8 outAddr[6]) {
@@ -6977,7 +6875,6 @@ int UsbBtDriver::GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount)
             d.name[sizeof(d.name) - 1] = '\0';
             d.classOfDevice = 0x002508u;
             d.rssi = a->rssi;
-            d.hasRssi = true;
             d.isAudioDevice = false;
             d.isBle = true;
             d.bleAddrType = a->addrType;

@@ -174,7 +174,6 @@ struct HidUsbSlot {
     u8    rumbleFailCount;
     u8    ps5UseVibV2;
     u8    rumbleLogged;
-    u8    kbmLogged;
     u8    switchFull;
     u8    switchCounter;
     u8    switchHsState;
@@ -184,7 +183,6 @@ struct HidUsbSlot {
     u8    steamSeenState;
     u8    steamLizardDone;
     u8    flydigiV2;
-    u8    flydigiDiagLines;
     u8    flydigiUndecodedLogged;
     DWORD steamCfgMs;
     u16   ps5FwVersion;
@@ -315,7 +313,6 @@ static volatile LONG g_wantGeneric = 0;
 static volatile LONG g_initialized = 0;
 static volatile LONG g_enabled = 0;
 static volatile LONG g_genericMode = 0;
-static u32 g_ds4TonePhase = 0;
 static AudioCapture* g_audioCapture = NULL;
 static volatile LONG g_workerRunning = 0;
 static volatile LONG g_shuttingDown = 0;
@@ -1817,8 +1814,6 @@ static void FillStatus(HidUsbSlot& s, HidUsbStatus& out) {
         }
     }
     out.count = static_cast<u8>(count);
-    out.gamepadCount = static_cast<u8>(pads);
-    out.slotMask = mask;
 }
 
 static void HidWorkerLoop() {
@@ -2180,7 +2175,6 @@ void HidUsb_AddDevice(void* device) {
         slot->rumbleFailCount = 0u;
         slot->ps5UseVibV2 = 0u;
         slot->rumbleLogged = 0u;
-        slot->kbmLogged = 0u;
         slot->switchFull = 0u;
         slot->switchCounter = 0u;
         slot->switchHsState = SW_HS_IDLE;
@@ -2190,7 +2184,6 @@ void HidUsb_AddDevice(void* device) {
         slot->steamSeenState = 0u;
         slot->steamLizardDone = 0u;
         slot->flydigiV2 = 0u;
-        slot->flydigiDiagLines = 0u;
         slot->flydigiUndecodedLogged = 0u;
         slot->steamCfgMs = 0u;
         slot->ps5FwVersion = 0u;

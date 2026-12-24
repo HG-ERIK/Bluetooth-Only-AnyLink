@@ -147,7 +147,6 @@ void ApplyConfig() {
     g_bt.SetBleEnabled(cfg.ble != 0);
     g_bt.SetAudioQuality(cfg.hqAudio);
     g_bt.SetAudioLowLatency(cfg.lowLatency != 0);
-    g_bt.SetColdPort(cfg.lastCtrl, cfg.lastPort);
     g_bt.SetBootGuard(cfg.bootGuardSec != 0, cfg.bootGuardSec);
 }
 
@@ -293,17 +292,6 @@ void TickAutoConnect(DWORD now) {
     }
 }
 
-void SaveLearnedPort() {
-    u8 ctrl;
-    u8 port;
-    if (!g_bt.GetLearnedPort(ctrl, port)) return;
-    ConfigLock lock;
-    if (g_cfg.lastCtrl == ctrl && g_cfg.lastPort == port) return;
-    g_cfg.lastCtrl = ctrl;
-    g_cfg.lastPort = port;
-    RequestSave();
-}
-
 void TickTitle(DWORD now) {
     static DWORD s_nextMs = now;
     static DWORD s_title = 0;
@@ -393,7 +381,6 @@ void Run(void* module) {
         SaveNewPairings();
         SaveIfRequested(now);
         TickAutoConnect(now);
-        SaveLearnedPort();
         HidUsb_TickPassive();
         TickTitle(now);
         if (!g_safeMode) {

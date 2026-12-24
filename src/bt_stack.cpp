@@ -252,7 +252,6 @@ void BtStack::Reset() {
     m_authPendingForL2cap      = false;
     m_streamActive             = false;
     m_hidDetected              = false;
-    m_hidNoticeLogged          = false;
     m_inFlightAclPackets       = 0;
     m_remoteMediaMtu           = 672u;
     m_creditWaitMs             = 0;
@@ -273,7 +272,6 @@ void BtStack::Reset() {
     m_aclReasmHandle           = 0;
     m_aclExpectedLen           = 0;
     m_authRetriedAfterKeyClear = false;
-    m_encryptionEnabled        = false;
     m_incomingWaitAvdtp        = false;
     m_incomingAvdtpWaitMs      = 0u;
     m_bleRetryMs               = 0u;
@@ -1089,7 +1087,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             if (BtHid_IsHandle(handle)) {
                 BtHid_OnSecurityReady(handle, (status == 0x00u && encEn != 0u));
             } else if (handle == m_aclHandle) {
-                m_encryptionEnabled = (status == 0x00u && encEn != 0u);
                 if (status == 0x00u && encEn != 0u && m_authPendingForL2cap) {
                     m_authPendingForL2cap = false;
                     m_elapsedMs = 0;
@@ -1148,17 +1145,14 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 const bool canAccept = (m_aclHandle == 0u) ||
                                        ((inPeripheral || inCod == 0u) && BtHid_HasFreeSlot());
                 if (canAccept) {
-                    bool outgoingPage = false;
                     if (m_hidPendingConnect) {
                         m_transport.sendHciCmd(HCI_OP_CREATE_CONNECTION_CANCEL, m_hidPendingTarget.bdAddr, 6);
                         m_hidPendingConnect = false;
                         m_hidPendingMs = 0u;
-                        outgoingPage = true;
                     }
                     if (m_state == BT_CONN_ACL_PENDING) {
                         m_transport.sendHciCmd(HCI_OP_CREATE_CONNECTION_CANCEL, m_target.bdAddr, 6);
                         m_state = BT_CONN_IDLE;
-                        outgoingPage = true;
                     }
                     memcpy(m_pendingInAddr, &evt[2], 6);
                     m_pendingInCod = inCod;

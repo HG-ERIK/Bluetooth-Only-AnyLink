@@ -42,7 +42,6 @@ struct HciUsbAclReassembler {
     u8  buf[HCI_USB_MAX_ACL_PACKET_BYTES];
     u16 len;
     u32 skipBytes;
-    u32 packets;
     u32 droppedOversize;
     u32 droppedBad;
     u32 resets;

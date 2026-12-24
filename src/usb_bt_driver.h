@@ -38,7 +38,6 @@ struct BtDiscoveredDevice {
     u8   pageScanRepMode;
     u16  clockOffset;
     signed char rssi;
-    bool hasRssi;
     bool isAudioDevice;
     bool nameResolved;
     bool isBle;
@@ -93,19 +92,14 @@ struct BtAdapterInfo {
 
     u8   firmwareState;
     u8   preHciVersion;
-    u8   preLmpVersion;
     u8   postHciVersion;
     u8   postLmpVersion;
     u16  preHciRevision;
-    u16  preManufacturerId;
     u16  preLmpSubversion;
     u16  postHciRevision;
     u16  postManufacturerId;
     u16  postLmpSubversion;
     u32  quirks;
-    u32  dropEvents;
-    u32  dropAcl;
-    u32  usbErrors;
     char chipsetFamily[24];
     char firmwareFile[64];
     char firmwareConfigFile[64];
@@ -125,8 +119,6 @@ public:
     void SetBootGuard(bool enabled, unsigned int seconds);
     bool IsBootGuardReady() const;
     void PauseForTitleChange(unsigned int ms);
-    void SetColdPort(unsigned char ctrl, unsigned char port);
-    bool GetLearnedPort(unsigned char& ctrl, unsigned char& port);
     bool Initialize();
     void Shutdown();
 

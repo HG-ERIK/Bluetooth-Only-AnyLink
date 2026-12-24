@@ -40,4 +40,3 @@ struct BtAdapterProfile {
 
 BtAdapterProfile ResolveBtAdapterProfile(u16 vendorId, u16 productId);
 bool IsKnownBtAdapter(u16 vendorId, u16 productId);
-const char* BtChipsetFamilyToString(BtChipsetFamily family);

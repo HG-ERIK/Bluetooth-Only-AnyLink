@@ -9,58 +9,16 @@
 typedef LONG NTSTATUS;
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
 
-typedef struct _XEX_IMPORT_DESCRIPTOR {
-    DWORD Size;
-    DWORD NameTableSize;
-    DWORD ModuleCount;
-} XEX_IMPORT_DESCRIPTOR, *PXEX_IMPORT_DESCRIPTOR;
 
-typedef struct _XEX_IMPORT_TABLE_ORG {
-    DWORD TableSize;
-    BYTE  NextImportDigest[20];
-    DWORD ModuleNumber;
-    DWORD Version[2];
-    BYTE  Unused;
-    BYTE  ModuleIndex;
-    WORD  ImportCount;
-    DWORD ImportStubAddr[1];
-} XEX_IMPORT_TABLE_ORG, *PXEX_IMPORT_TABLE_ORG;
 
-typedef struct _LDR_DATA_TABLE_ENTRY_MIN {
-    LIST_ENTRY InLoadOrderLinks;
-    LIST_ENTRY InClosureOrderLinks;
-    LIST_ENTRY InInitializationOrderLinks;
-    PVOID NtHeadersBase;
-    PVOID ImageBase;
-    DWORD SizeOfNtImage;
-    struct { USHORT Length; USHORT MaximumLength; PWSTR Buffer; } FullDllName;
-    struct { USHORT Length; USHORT MaximumLength; PWSTR Buffer; } BaseDllName;
-    DWORD Flags;
-    DWORD SizeOfFullImage;
-    PVOID EntryPoint;
-    WORD  LoadCount;
-    WORD  ModuleIndex;
-    PVOID DllBaseOriginal;
-    DWORD CheckSum;
-    DWORD ModuleLoadFlags;
-    DWORD TimeDateStamp;
-    PVOID LoadedImports;
-    PVOID XexHeaderBase;
-} LDR_DATA_TABLE_ENTRY_MIN, *PLDR_DATA_TABLE_ENTRY_MIN;
 
-typedef struct _XBOX_KRNL_VERSION_HS {
-    WORD Major;
-    WORD Minor;
-    WORD Build;
-    WORD Qfe;
-} XBOX_KRNL_VERSION_HS;
 
 extern "C" {
     NTSTATUS __stdcall XexGetModuleHandle(LPCSTR moduleName, PHANDLE hand);
     NTSTATUS __stdcall XexGetProcedureAddress(HANDLE hand, DWORD dwOrdinal, PVOID Address);
     PVOID    __stdcall RtlImageXexHeaderField(PVOID XexHeaderBase, DWORD ImageField);
     BOOLEAN  __stdcall MmIsAddressValid(PVOID VirtualAddress);
-    extern XBOX_KRNL_VERSION_HS* XboxKrnlVersion;
+    extern WORD* XboxKrnlVersion; // major, minor, build, qfe
 }
 
 static void WriteJump16(u32* address, u32 destination) {
@@ -155,6 +113,10 @@ static bool DecodePowerPCThunkTarget(const u32* addr, u32& outTarget, u32** outI
         }
     }
     return false;
+}
+
+WORD KernelBuild() {
+    return XboxKrnlVersion[2];
 }
 
 bool IsMemoryAddressValid(const void* address) {
@@ -285,8 +247,7 @@ void UsbdSec_RestorePatch() {
 
 bool XInputCaps_EnsurePatch() {
     __try {
-        const WORD build = (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion))
-            ? XboxKrnlVersion->Build : 0u;
+        const WORD build = KernelBuild();
         if (build != 17559u) {
             LogInfo("[XICAPS] Build %u is not 17559; skipped.", build);
             return false;

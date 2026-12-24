@@ -157,18 +157,11 @@ struct HidPadState {
 u32 Hid_RawWithDpad(const HidPadState& pad);
 
 struct HidKeyboardState {
-    u16  modifiers;
-    u8   keys[6];
-    u8   keyCount;
-    u8   lastKey;
     u8   valid;
 };
 
 struct HidMouseState {
     u16  buttons;
-    short deltaX;
-    short deltaY;
-    short wheel;
     u8   valid;
 };
 

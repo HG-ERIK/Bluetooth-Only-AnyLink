@@ -23,15 +23,8 @@ typedef LONG NTSTATUS;
 #define STATUS_DEVICE_NOT_CONNECTED ((NTSTATUS)0xC000009DL)
 #endif
 
-typedef struct _XBOX_KRNL_VERSION_XV {
-    WORD Major;
-    WORD Minor;
-    WORD Build;
-    WORD Qfe;
-} XBOX_KRNL_VERSION_XV, *PXBOX_KRNL_VERSION_XV;
 
 extern "C" {
-    extern PXBOX_KRNL_VERSION_XV XboxKrnlVersion;
     BOOLEAN __stdcall MmIsAddressValid(PVOID VirtualAddress);
 }
 
@@ -904,7 +897,7 @@ bool Xv_Initialize() {
             return false;
         }
 
-        const WORD build = (IsMemoryAddressValid(XboxKrnlVersion) ? XboxKrnlVersion->Build : 0);
+        const WORD build = KernelBuild();
         const bool knownKernel = IsSupportedKernelBuild(build);
         if (!knownKernel) {
             LogError("[XV] Kernel %u is not verified; virtual controllers are off.", build);

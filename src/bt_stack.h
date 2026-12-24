@@ -185,7 +185,6 @@ public:
     void OnAclPacket(const u8* data, u16 len);
     void Tick(u32 elapsedMs);
     void SetInquiryActive(bool active);
-    bool IsInquiryActive() const { return m_brInquiryActive; }
     bool IsAudioBusy() const {
         return m_streamActive ||
                m_state == BT_CONN_ACL_PENDING || m_state == BT_CONN_L2CAP_AVDTP_OPENING ||
@@ -196,26 +195,15 @@ public:
 
     BtConnState GetState() const { return m_state; }
     bool        IsStreamActive() const { return m_streamActive; }
-    bool        IsHidConnection() const { return m_hidDetected; }
     bool        CanSendMediaPacket() const;
     u16         GetMaxAclDataLen() const { return m_maxAclDataLen; }
     u16         GetRemoteMediaMtu() const { return m_remoteMediaMtu; }
-    u16         GetAclCreditsAvailable() const {
-        return (m_maxAclPackets > m_inFlightAclPackets)
-            ? static_cast<u16>(m_maxAclPackets - m_inFlightAclPackets)
-            : 0u;
-    }
-    u16         GetAclCreditsMax() const { return m_maxAclPackets; }
     u16         GetAudioAclHandle() const { return m_aclHandle; }
     u32         GetAclCompletedCount() const { return m_aclCompletedCount; }
-    u16         GetRtpSeqNum() const { return m_rtpSeqNum; }
-    u32         GetRtpTimestamp() const { return m_rtpTimestamp; }
     int         GetNegotiatedSampleRate() const { return m_sampleRate; }
     u8          GetNegotiatedBitpool() const { return m_bitpool; }
     bool        IsJointStereo() const { return m_jointStereo; }
-    u16         GetAclHandle() const { return m_aclHandle; }
     const char* GetTargetMac() const { return m_target.macStr; }
-    const char* GetTargetName() const { return m_target.name; }
 
     bool SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payload, u16 payloadLen);
     bool SendL2capConnReqOnHandle(u16 aclHandle, u16 psm, u16 scid);
@@ -304,7 +292,6 @@ private:
     bool               m_authPendingForL2cap;
     bool               m_streamActive;
     bool               m_hidDetected;
-    bool               m_hidNoticeLogged;
 
     u16                m_maxAclDataLen;
     u16                m_maxAclPackets;
@@ -342,7 +329,6 @@ private:
     u8                 m_newLinkKeyHead;
     u8                 m_newLinkKeyTail;
     bool               m_authRetriedAfterKeyClear;
-    bool               m_encryptionEnabled;
     bool               m_incomingWaitAvdtp;
     u32                m_incomingAvdtpWaitMs;
     u32                m_bleRetryMs;

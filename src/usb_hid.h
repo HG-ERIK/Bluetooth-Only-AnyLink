@@ -22,8 +22,6 @@ struct HidUsbStatus {
     u8  battery;
     u8  index;
     u8  count;
-    u8  gamepadCount;
-    u8  slotMask;
     u16 vid;
     u16 pid;
     u16 maxPacket;

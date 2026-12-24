@@ -5,20 +5,6 @@
 
 #include "bt_chipset_db.h"
 
-struct IatHookRecord {
-    u32* iatSlot;
-    u32  originalIatValue;
-    bool hasIatSlot;
-
-    u32* thunkAddress;
-    u32  originalThunkBytes[4];
-    bool hasThunkPatch;
-
-    u32  originalTarget;
-    u32  detourTarget;
-    u32  ordinal;
-    bool active;
-};
 
 struct TrampolineHookRecord {
     u32* targetAddress;
@@ -27,6 +13,7 @@ struct TrampolineHookRecord {
     bool active;
 };
 
+WORD KernelBuild();
 bool IsMemoryAddressValid(const void* address);
 void* ResolveModuleExport(const char* moduleName, u32 ordinal);
 

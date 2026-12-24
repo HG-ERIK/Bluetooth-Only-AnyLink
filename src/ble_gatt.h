@@ -57,12 +57,9 @@ public:
     void OnPdu(const u8* pdu, u16 len);
 
     bool IsReady() const { return m_ready; }
-    u16  ReportHandle() const { return m_reportValue; }
     u16  ReportMapHandle() const { return m_reportMapValue; }
     u16  OutputHandle() const { return m_outputValue; }
     bool OutputWriteNoRsp() const { return m_outputWriteNoRsp; }
-    u16  HidStart() const { return m_hidStart; }
-    u16  HidEnd() const { return m_hidEnd; }
 
 private:
     void Send(const u8* pdu, u16 len);
@@ -87,7 +84,6 @@ private:
         ST_READY
     } m_state;
 
-    u16 m_mtu;
     u16 m_hidStart;
     u16 m_hidEnd;
     u16 m_reportValue;

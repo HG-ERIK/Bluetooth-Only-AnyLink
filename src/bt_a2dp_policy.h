@@ -33,9 +33,3 @@ struct A2dpTitleTransitionPolicy {
     }
 };
 
-struct A2dpTelemetryPolicy {
-    static bool IsDue(uint32_t nowMs, uint32_t lastLogMs, uint32_t intervalMs = A2DP_TELEMETRY_INTERVAL_MS) {
-        if (lastLogMs == 0u) return true;
-        return static_cast<uint32_t>(nowMs - lastLogMs) >= intervalMs;
-    }
-};

@@ -22,7 +22,6 @@ public:
 
     bool Initialize();
 
-    const DetectedBtDevice& GetCurrentDevice() const { return m_current; }
 
 private:
     DetectedBtDevice m_current;
