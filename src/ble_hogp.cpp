@@ -75,7 +75,7 @@ static bool g_steamBle = false;
 static SteamBleState g_steamBleState;
 static volatile bool g_padReady = false;
 static volatile bool g_guidePending = false;
-static u32 g_idleMs = 0;
+static u32 g_linkMs = 0; // since the last keep-alive, or since connecting
 static u32 g_connectElapsedMs = 0;
 static u32 g_reports = 0;
 static char g_peerName[64] = "";
@@ -257,7 +257,6 @@ static void GattReportCb(const u8* report, u16 len) {
         }
         g_pad = st;
         g_padReady = true;
-        g_idleMs = 0;
         ++g_reports;
         return;
     }
@@ -306,7 +305,6 @@ static void GattReportCb(const u8* report, u16 len) {
     }
     g_pad = st;
     g_padReady = true;
-    g_idleMs = 0;
     ++g_reports;
 }
 
@@ -517,6 +515,7 @@ void BleHogp_Reset() {
     g_rxLen = 0;
     g_rxExpected = 0;
     g_rxActive = false;
+    g_linkMs = 0;
     g_padReady = false;
     g_guidePending = false;
     g_steamBle = false;
@@ -527,7 +526,6 @@ void BleHogp_Reset() {
     g_keysReceived = 0;
     g_nextKeyToSend = 0;
     g_keyWaitMs = 0;
-    g_idleMs = 0;
     g_lastRumbleLeft = 0xFFFFu;
     g_lastRumbleRight = 0xFFFFu;
     memset(&g_pad, 0, sizeof(g_pad));
@@ -865,8 +863,26 @@ void BleHogp_Tick(u32 elapsedMs) {
         g_connectElapsedMs = 0u;
     }
     ContinueKeyDistribution(elapsedMs);
-    if (g_padReady) {
-        g_idleMs += elapsedMs;
+    if (g_handle == 0u) {
+        g_linkMs = 0u;
+        return;
+    }
+    g_linkMs += elapsedMs;
+    if (g_gatt.IsReady()) {
+        // An idle pad sends nothing, the dongle then pings it and the pad never answers:
+        // the link dies with 0x22 after 40 s. A small read keeps traffic going both ways.
+        if (g_linkMs >= 10000u && g_gatt.ReportMapHandle() != 0u) {
+            g_linkMs = 0u;
+            u8 pdu[4];
+            SendAtt(pdu, static_cast<u16>(Ble_AttBuildReadReq(pdu, g_gatt.ReportMapHandle())));
+        }
+    } else if (g_linkMs >= 20000u) {
+        LogError("[BLE-HOGP] The controller did not finish connecting in 20 s; disconnecting.");
+        g_linkMs = 0u;
+        u8 disc[3];
+        PutLe16(disc, g_handle);
+        disc[2] = 0x13u;
+        g_sendCmd(HCI_OP_DISCONNECT, disc, sizeof(disc));
     }
 }
 
