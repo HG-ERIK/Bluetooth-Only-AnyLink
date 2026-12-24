@@ -311,11 +311,27 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
         case BLE_ATT_READ_RSP:
             HandleReadRsp(pdu, len);
             break;
+        case BLE_ATT_INDICATE: {
+            const u8 confirm = BLE_ATT_CONFIRM;
+            Send(&confirm, 1);
+        }   // fall through
         case BLE_ATT_NOTIFY:
-        case BLE_ATT_INDICATE:
             HandleNotification(pdu, len);
             break;
+        case BLE_ATT_MTU_REQ: {
+            u8 rsp[3];
+            rsp[0] = BLE_ATT_MTU_RSP;
+            BleWriteLe16(rsp + 1, 247u);
+            Send(rsp, sizeof(rsp));
+            break;
+        }
         default:
+            // Requests are even and have no command bit. The peer drops the
+            // link when one stays unanswered; we expose no attributes.
+            if ((pdu[0] & 0x41u) == 0u && len >= 3u) {
+                const u8 rsp[5] = { BLE_ATT_ERROR_RSP, pdu[0], pdu[1], pdu[2], 0x0Au };
+                Send(rsp, sizeof(rsp));
+            }
             break;
     }
 }

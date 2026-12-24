@@ -181,10 +181,9 @@ static void TrimIniValue(char* s) {
     }
 }
 
-static bool ParseHexKey32(const char* hexStr, u8 outKey[16]) {
-    if (!hexStr || !outKey) return false;
-    if (strlen(hexStr) < 32) return false;
-    for (int i = 0; i < 16; ++i) {
+static bool ParseHexKey(const char* hexStr, u8* outKey, int keyLen) {
+    if (strlen(hexStr) < static_cast<size_t>(keyLen * 2)) return false;
+    for (int i = 0; i < keyLen; ++i) {
         int hi = HexCharToNibble(hexStr[i * 2]);
         int lo = HexCharToNibble(hexStr[i * 2 + 1]);
         if (hi < 0 || lo < 0) return false;
@@ -801,8 +800,12 @@ static void ApplyConfigLine(char* line, AnyLinkConfig& outConfig, ConfigParseSta
                     outConfig.savedDevices[idx].classOfDevice = static_cast<u32>(codVal);
                 }
             } else if (strncmp(rest, "key=", 4) == 0) {
-                if (ParseHexKey32(rest + 4, outConfig.savedDevices[idx].linkKey)) {
+                if (ParseHexKey(rest + 4, outConfig.savedDevices[idx].linkKey, 16)) {
                     outConfig.savedDevices[idx].hasLinkKey = true;
+                }
+            } else if (strncmp(rest, "ble=", 4) == 0) {
+                if (ParseHexKey(rest + 4, outConfig.savedDevices[idx].bleBond, 26)) {
+                    outConfig.savedDevices[idx].hasBleBond = true;
                 }
             } else if (strncmp(rest, "kind=", 5) == 0) {
                 int k = 0;
@@ -1055,6 +1058,14 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& config) {
             }
             keyHex[32] = '\0';
             CFG_APPEND( "saved_%d_key=%s\n", i, keyHex);
+        }
+        if (config.savedDevices[i].hasBleBond) {
+            char bondHex[53];
+            for (int k = 0; k < 26; ++k) {
+                _snprintf(&bondHex[k * 2], 3, "%02X", static_cast<unsigned>(config.savedDevices[i].bleBond[k]));
+            }
+            bondHex[52] = '\0';
+            CFG_APPEND( "saved_%d_ble=%s\n", i, bondHex);
         }
     }
 

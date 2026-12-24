@@ -24,6 +24,8 @@ struct SavedBtDevice {
     u8  kind;           // BtDeviceKind
     bool hasLinkKey;
     u8 linkKey[16];
+    bool hasBleBond;
+    u8 bleBond[26]; // see BleHogp_SetBond
 };
 
 struct AnyLinkConfig {

@@ -41,6 +41,7 @@ enum BleAttOp {
     BLE_ATT_WRITE_RSP        = 0x13,
     BLE_ATT_NOTIFY           = 0x1B,
     BLE_ATT_INDICATE         = 0x1D,
+    BLE_ATT_CONFIRM          = 0x1E,
     BLE_ATT_WRITE_CMD        = 0x52
 };
 

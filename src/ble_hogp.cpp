@@ -28,7 +28,10 @@ static const u8  LE_SUBEVT_CONN_UPDATE_COMPLETE = 0x03u;
 static const u8  LE_SUBEVT_REMOTE_FEATURES      = 0x04u;
 static const u8  LE_SUBEVT_ENH_CONN_COMPLETE    = 0x0Au;
 
+static const u16 HCI_OP_LE_CONNECTION_UPDATE    = 0x2013u;
+
 static const u16 L2CAP_CID_ATT = 0x0004u;
+static const u16 L2CAP_CID_LE_SIGNALING = 0x0005u;
 static const u16 L2CAP_CID_SMP = 0x0006u;
 
 static const u8 SMP_PAIRING_REQUEST   = 0x01u;
@@ -102,8 +105,13 @@ static u16  g_keysReceived = 0;     // bit n = codigo SMP n recibido
 static u8   g_nextKeyToSend = 0;
 static u32  g_keyWaitMs = 0;
 
-// Bonding (LTK distribuida por el mando). Se conserva solo en RAM; sirve
-// para reconectar sin re-emparejar durante la misma sesion de consola.
+// Bonds loaded from config.ini, one per controller.
+struct BleBond { bool valid; u8 addr[6]; u8 data[kBleBondLen]; };
+static BleBond g_bonds[16];
+static bool g_newBond = false; // the bond of g_newBondAddr is waiting to be saved
+static u8   g_newBondAddr[6];
+
+// LTK of the current peer.
 static bool g_haveLtk = false;
 static u8   g_ltk[16];
 static u8   g_ltkRand[8];
@@ -364,6 +372,15 @@ static void ContinueKeyDistribution(u32 elapsedMs) {
         return;
     }
     g_pairing = false;
+    if (g_haveLtk) {
+        u8 bond[kBleBondLen];
+        memcpy(bond, g_ltk, 16);
+        PutLe16(bond + 16, g_ltkEdiv);
+        memcpy(bond + 18, g_ltkRand, 8);
+        BleHogp_SetBond(g_peerAddr, bond);
+        memcpy(g_newBondAddr, g_peerAddr, 6);
+        g_newBond = true;
+    }
     StartGatt();
 }
 
@@ -383,6 +400,39 @@ static void SendPairingRequest() {
     SendSmp(g_preq, sizeof(g_preq));
     g_state = BLE_SMP_REQUEST;
     LogInfo("[BLE-SMP] Pairing Request Just Works (legacy, bonding).");
+}
+
+// The controller asks for its own connection timing and hangs up after about
+// a minute without an answer.
+static void HandleLeSignaling(const u8* pdu, u16 len) {
+    if (len < 4u) return;
+    LogInfo("[BLE] Signaling request 0x%02X (%u bytes).",
+            static_cast<unsigned>(pdu[0]), static_cast<unsigned>(len));
+    if (pdu[0] == 0x12u && len >= 12u) { // Connection Parameter Update Request
+        const u16 minInt  = BleReadLe16(pdu + 4);
+        const u16 maxInt  = BleReadLe16(pdu + 6);
+        const u16 latency = BleReadLe16(pdu + 8);
+        const u16 timeout = BleReadLe16(pdu + 10);
+        const bool ok = minInt >= 6u && minInt <= maxInt && maxInt <= 3200u &&
+                        latency <= 499u && timeout >= 10u && timeout <= 3200u &&
+                        static_cast<u32>(timeout) * 4u > (latency + 1u) * static_cast<u32>(maxInt);
+        const u8 rsp[6] = { 0x13u, pdu[1], 0x02u, 0x00u, static_cast<u8>(ok ? 0u : 1u), 0x00u };
+        g_sendL2cap(g_handle, L2CAP_CID_LE_SIGNALING, rsp, sizeof(rsp));
+        LogInfo("[BLE] Connection timing %u-%u, latency %u, timeout %u: %s.",
+                static_cast<unsigned>(minInt), static_cast<unsigned>(maxInt),
+                static_cast<unsigned>(latency), static_cast<unsigned>(timeout),
+                ok ? "accepted" : "rejected");
+        if (ok) {
+            u8 params[14];
+            memset(params, 0, sizeof(params));
+            PutLe16(params, g_handle);
+            memcpy(params + 2, pdu + 4, 8);
+            g_sendCmd(HCI_OP_LE_CONNECTION_UPDATE, params, sizeof(params));
+        }
+    } else if ((pdu[0] & 1u) == 0u) { // other requests: Command Reject, not understood
+        const u8 rsp[6] = { 0x01u, pdu[1], 0x02u, 0x00u, 0x00u, 0x00u };
+        g_sendL2cap(g_handle, L2CAP_CID_LE_SIGNALING, rsp, sizeof(rsp));
+    }
 }
 
 static void HandleSmp(const u8* pdu, u16 len) {
@@ -460,6 +510,40 @@ void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd,
     g_sendWait = sendWait;
 }
 
+static BleBond* FindBond(const u8 addr[6]) {
+    for (int i = 0; i < 16; ++i) {
+        if (g_bonds[i].valid && memcmp(g_bonds[i].addr, addr, 6) == 0) return &g_bonds[i];
+    }
+    return 0;
+}
+
+void BleHogp_SetBond(const u8 addr[6], const u8 bond[kBleBondLen]) {
+    BleBond* b = FindBond(addr);
+    for (int i = 0; i < 16 && !b; ++i) {
+        if (!g_bonds[i].valid) b = &g_bonds[i];
+    }
+    if (!b) b = &g_bonds[15];
+    memcpy(b->addr, addr, 6);
+    memcpy(b->data, bond, kBleBondLen);
+    b->valid = true;
+}
+
+void BleHogp_ClearBond(const u8* addr) {
+    for (int i = 0; i < 16; ++i) {
+        if (!addr || memcmp(g_bonds[i].addr, addr, 6) == 0) g_bonds[i].valid = false;
+    }
+}
+
+bool BleHogp_ConsumeNewBond(u8 addr[6], u8 bond[kBleBondLen]) {
+    if (!g_newBond) return false;
+    g_newBond = false;
+    const BleBond* b = FindBond(g_newBondAddr);
+    if (!b) return false;
+    memcpy(addr, b->addr, 6);
+    memcpy(bond, b->data, kBleBondLen);
+    return true;
+}
+
 void BleHogp_SetLocalAddress(const u8 addr[6]) {
     if (addr) memcpy(g_localAddr, addr, 6);
 }
@@ -495,12 +579,12 @@ void BleHogp_Reset() {
 bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const char* peerName) {
     if (!g_sendCmd || !addr || g_state != BLE_IDLE) return false;
 
-    const bool samePeer = (memcmp(addr, g_peerAddr, 6) == 0);
-    if (!samePeer) {
-        g_haveLtk = false;
-        memset(g_ltk, 0, sizeof(g_ltk));
-        memset(g_ltkRand, 0, sizeof(g_ltkRand));
-        g_ltkEdiv = 0;
+    const BleBond* bond = FindBond(addr);
+    g_haveLtk = (bond != 0);
+    if (bond) {
+        memcpy(g_ltk, bond->data, 16);
+        g_ltkEdiv = BleReadLe16(bond->data + 16);
+        memcpy(g_ltkRand, bond->data + 18, 8);
     }
 
     BleHogp_Reset();
@@ -687,9 +771,7 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
                 // La LTK ya no vale para este mando: re-emparejar en la
                 // siguiente conexion.
                 g_haveLtk = false;
-                memset(g_ltk, 0, sizeof(g_ltk));
-                memset(g_ltkRand, 0, sizeof(g_ltkRand));
-                g_ltkEdiv = 0;
+                BleHogp_ClearBond(g_peerAddr);
             }
             u8 disc[3];
             PutLe16(disc, g_handle);
@@ -786,7 +868,12 @@ void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len) {
         const u8* data = g_rxBuf + 4;
         const u16 dataLen = static_cast<u16>(g_rxExpected - 4u);
         if (cid == L2CAP_CID_ATT) {
+            if (dataLen != 0u && (data[0] & 0x41u) == 0u) {
+                LogInfo("[BLE] ATT request 0x%02X from the controller.", static_cast<unsigned>(data[0]));
+            }
             g_gatt.OnPdu(data, dataLen);
+        } else if (cid == L2CAP_CID_LE_SIGNALING && g_sendL2cap && g_sendCmd) {
+            HandleLeSignaling(data, dataLen);
         } else if (cid == L2CAP_CID_SMP) {
             HandleSmp(data, dataLen);
         }

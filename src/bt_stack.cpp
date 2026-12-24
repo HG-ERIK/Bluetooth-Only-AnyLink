@@ -349,6 +349,7 @@ int BtStack::FindLinkKeySlot(const u8 bdAddr[6]) const {
 }
 
 void BtStack::ClearStoredLinkKeyFor(const u8 bdAddr[6]) {
+    BleHogp_ClearBond(bdAddr);
     int slot = FindLinkKeySlot(bdAddr);
     if (slot >= 0) {
         m_linkKeys[slot].valid = false;
@@ -467,6 +468,7 @@ void BtStack::SetStoredLinkKey(const u8 bdAddr[6], const u8 linkKey[16]) {    if
 }
 
 void BtStack::ClearStoredLinkKey() {
+    BleHogp_ClearBond(0);
     memset(m_linkKeys, 0, sizeof(m_linkKeys));
 }
 

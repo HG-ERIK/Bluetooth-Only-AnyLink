@@ -192,6 +192,8 @@ public:
     void SetSavedDeviceMeta(const u8 bdAddr[6], const char* name, u32 cod, u8 kind);
     void ClearSavedDeviceMeta(const u8 bdAddr[6]);
     bool ConsumeNewLinkKey(u8 outBdAddr[6], u8 outLinkKey[16]);
+    void SetBleBond(const u8 bdAddr[6], const u8 bond[26]);
+    bool ConsumeNewBleBond(u8 outBdAddr[6], u8 outBond[26]);
 
     // Fase 2.4: Control de perfil A2DP (0) <-> HFP/SCO Voz+Mic (1)
     void   SetAudioProfileMode(int mode);

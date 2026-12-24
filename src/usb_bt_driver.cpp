@@ -8905,6 +8905,25 @@ size_t UsbBtDriver::ReadMicPcm16(short* dst, size_t maxSamples) {
 #endif
 }
 
+void UsbBtDriver::SetBleBond(const u8 bdAddr[6], const u8 bond[26]) {
+#ifdef _XBOX
+    if (g_drv.lockInit) EnterCriticalSection(&g_drv.lock);
+    BleHogp_SetBond(bdAddr, bond);
+    if (g_drv.lockInit) LeaveCriticalSection(&g_drv.lock);
+#endif
+}
+
+bool UsbBtDriver::ConsumeNewBleBond(u8 outBdAddr[6], u8 outBond[26]) {
+#ifdef _XBOX
+    if (g_drv.lockInit) EnterCriticalSection(&g_drv.lock);
+    const bool res = BleHogp_ConsumeNewBond(outBdAddr, outBond);
+    if (g_drv.lockInit) LeaveCriticalSection(&g_drv.lock);
+    return res;
+#else
+    return false;
+#endif
+}
+
 bool UsbBtDriver::ConsumeNewLinkKey(u8 outBdAddr[6], u8 outLinkKey[16]) {
 #ifdef _XBOX
     bool res = false;

@@ -699,6 +699,7 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                     LogInfo("[BT] Link key cargada para conexion entrante de [%s] (%s).",
                             sd.macStr, sd.name);
                 }
+                if (sd.hasBleBond) btDriver.SetBleBond(addr, sd.bleBond);
             }
         }
     }
@@ -828,6 +829,9 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                             if (lateSnap.savedDevices[si].hasLinkKey) {
                                 btDriver.SetStoredLinkKey(addr, lateSnap.savedDevices[si].linkKey);
                             }
+                            if (lateSnap.savedDevices[si].hasBleBond) {
+                                btDriver.SetBleBond(addr, lateSnap.savedDevices[si].bleBond);
+                            }
                         }
                     }
                 }
@@ -855,6 +859,21 @@ static void RunAnyLinkMain(void* pluginModuleHandle) {
                 needSaveNow = true;
                 LogInfo("[BT-SSP] Link Key persistida en config.ini para [%s].", macStr);
             }
+        }
+
+        u8 bleBond[26];
+        if (g_cfgLockInit && btDriver.ConsumeNewBleBond(lkAddr, bleBond)) {
+            char macStr[18];
+            char bleName[64];
+            FormatBtMacUpper(lkAddr, macStr);
+            if (!BleHogp_GetDisplayName(bleName)) bleName[0] = '\0';
+            EnterCriticalSection(&g_cfgLock);
+            UpsertSavedDeviceLocked(macStr, bleName, 0x002508u, NULL); // moves it to index 0
+            memcpy(g_cfg.savedDevices[0].bleBond, bleBond, sizeof(bleBond));
+            g_cfg.savedDevices[0].hasBleBond = true;
+            LeaveCriticalSection(&g_cfgLock);
+            needSaveNow = true;
+            LogInfo("[BLE] Pairing saved for [%s].", macStr);
         }
 
         u8 pAddr[6];
