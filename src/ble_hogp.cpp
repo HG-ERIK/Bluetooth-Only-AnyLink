@@ -232,7 +232,7 @@ static void GattMapCb(const u8* map, u16 len) {
                 static_cast<unsigned>(info.fieldCount),
                 static_cast<unsigned>(info.hasReportIds));
     } else {
-        LogInfo("[BLE-HOGP] Report Map no interpretable (%u bytes); se usan decodificadores fijos.",
+        LogInfo("[BLE-HOGP] Report map not usable (%u bytes); using the built-in decoders.",
                 static_cast<unsigned>(len));
     }
 }
@@ -242,7 +242,7 @@ static void StartGatt() {
     g_gatt.SetCallbacks(SendAtt, GattMapCb, GattReportCb);
     g_gatt.Start();
     g_state = BLE_GATT;
-    LogInfo("[BLE-HOGP] Enlace cifrado; descubriendo HID/GATT.");
+    
 }
 
 static void GattReportCb(const u8* report, u16 len) {
@@ -330,7 +330,7 @@ static void ContinueKeyDistribution(u32 elapsedMs) {
         u8 pdu[17];
         memset(pdu, 0, sizeof(pdu));
         if (code != SMP_IDENTITY_ADDRESS && !LeRand16(pdu + 1)) {
-            LogError("[BLE-SMP] LE_Rand fallo.");
+            LogError("[BLE-SMP] LE_Rand failed.");
         }
         pdu[0] = code;
         u16 pduLen = 17u;
@@ -371,7 +371,7 @@ static void SendPairingRequest() {
     g_preq[6] = 0x03u;
     SendSmp(g_preq, sizeof(g_preq));
     g_state = BLE_SMP_REQUEST;
-    LogInfo("[BLE-SMP] Pairing Request Just Works (legacy, bonding).");
+    LogInfo("[BLE-SMP] Pairing request (Just Works, bonding).");
 }
 
 static void HandleLeSignaling(const u8* pdu, u16 len) {
@@ -417,13 +417,13 @@ static void HandleSmp(const u8* pdu, u16 len) {
     if (code == SMP_PAIRING_RESPONSE && len >= 7u) {
         memcpy(g_pres, pdu, 7);
         if (!LeRand16(g_localRand)) {
-            LogError("[BLE-SMP] LE_Rand fallo.");
+            LogError("[BLE-SMP] LE_Rand failed.");
             SendSmpCode(SMP_PAIRING_FAILED, 0x03u);
             return;
         }
         u8 confirm[16];
         if (!BuildConfirm(g_localRand, confirm)) {
-            LogError("[BLE-SMP] AES/confirm fallo.");
+            LogError("[BLE-SMP] AES/confirm failed.");
             SendSmpCode(SMP_PAIRING_FAILED, 0x03u);
             return;
         }
@@ -574,9 +574,7 @@ bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const cha
         if (g_sendWait(HCI_OP_READ_BD_ADDR, 0, 0, evt, sizeof(evt), &evtLen, 2000) &&
             evtLen >= 12u && evt[0] == HCI_EVT_COMMAND_COMPLETE && evt[5] == 0x00u) {
             memcpy(g_localAddr, &evt[6], 6);
-            LogInfo("[BLE-HOGP] Direccion local %02X:%02X:%02X:%02X:%02X:%02X.",
-                    g_localAddr[5], g_localAddr[4], g_localAddr[3],
-                    g_localAddr[2], g_localAddr[1], g_localAddr[0]);
+            
         }
     }
 
@@ -605,13 +603,13 @@ bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const cha
     PutLe16(params + 23, 0x0000u);
 
     if (!g_sendCmd(HCI_OP_LE_CREATE_CONNECTION, params, sizeof(params))) {
-        LogError("[BLE-HOGP] LE_Create_Connection fallo.");
+        LogError("[BLE-HOGP] LE_Create_Connection failed.");
         BleHogp_Reset();
         return false;
     }
 
     g_state = BLE_CONNECTING;
-    LogInfo("[BLE-HOGP] Creando conexion LE con %02X:%02X:%02X:%02X:%02X:%02X (type=%u).",
+    LogInfo("[BLE-HOGP] Connecting to %02X:%02X:%02X:%02X:%02X:%02X (type=%u).",
             addr[5], addr[4], addr[3], addr[2], addr[1], addr[0],
             static_cast<unsigned>(addrType));
     return true;
@@ -663,7 +661,7 @@ static void HandleConnectionComplete(const u8* evt, u16 len, bool enhanced) {
     const u16 handle = static_cast<u16>((static_cast<u16>(evt[4]) |
                         (static_cast<u16>(evt[5]) << 8)) & 0x0FFFu);
     if (status != 0x00u || handle == 0u) {
-        LogError("[BLE-HOGP] Connection Complete fallo status=0x%02X.", static_cast<unsigned>(status));
+        LogError("[BLE-HOGP] Connection failed, status=0x%02X.", static_cast<unsigned>(status));
         g_state = BLE_IDLE;
         g_handle = 0;
         return;
@@ -685,7 +683,7 @@ static void HandleConnectionComplete(const u8* evt, u16 len, bool enhanced) {
     g_gotPeerConfirm = false;
     g_padReady = false;
 
-    LogInfo("[BLE-HOGP] Conexion LE OK handle=0x%04X role=%u enhanced=%u.",
+    LogInfo("[BLE-HOGP] Connected, handle=0x%04X role=%u enhanced=%u.",
             static_cast<unsigned>(g_handle), static_cast<unsigned>(evt[6]), enhanced ? 1u : 0u);
 
     if (g_haveLtk) {
@@ -703,7 +701,7 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
         const u16 handle = static_cast<u16>((static_cast<u16>(evt[3]) |
                             (static_cast<u16>(evt[4]) << 8)) & 0x0FFFu);
         if (handle == g_handle && g_handle != 0u) {
-            LogInfo("[BLE-HOGP] Mando LE desconectado handle=0x%04X reason=0x%02X.",
+            LogInfo("[BLE-HOGP] Disconnected, handle=0x%04X reason=0x%02X.",
                     static_cast<unsigned>(g_handle), static_cast<unsigned>(evt[5]));
             BleHogp_Reset();
             return true;
@@ -717,11 +715,11 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
         if (handle != g_handle || g_handle == 0u) return false;
 
         if (evt[2] == 0x00u && evt[5] != 0x00u) {
-            LogInfo("[BLE-HOGP] Enlace cifrado (handle=0x%04X).", static_cast<unsigned>(handle));
+            LogInfo("[BLE-HOGP] Link encrypted (handle=0x%04X).", static_cast<unsigned>(handle));
             g_encrypted = true;
             if (!g_pairing) StartGatt();
         } else {
-            LogError("[BLE-HOGP] Encryption Change fallo status=0x%02X enc=%u.",
+            LogError("[BLE-HOGP] Encryption failed, status=0x%02X enc=%u.",
                      static_cast<unsigned>(evt[2]), static_cast<unsigned>(evt[5]));
             if (g_haveLtk) {
                 g_haveLtk = false;
@@ -856,7 +854,7 @@ void BleHogp_Tick(u32 elapsedMs) {
     if (g_state == BLE_CONNECTING) {
         g_connectElapsedMs += elapsedMs;
         if (g_connectElapsedMs >= 15000u) {
-            LogError("[BLE-HOGP] Timeout esperando LE Connection Complete (15 s); cancelando.");
+            LogError("[BLE-HOGP] No connection within 15 s; cancelling.");
             if (g_sendCmd) {
                 g_sendCmd(HCI_OP_LE_CREATE_CONN_CANCEL, 0, 0);
             }

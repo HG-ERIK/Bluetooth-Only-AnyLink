@@ -757,8 +757,7 @@ static bool SteamDisableLizard(HidUsbSlot& s) {
     s.ctrlData[5] = 0x08u; s.ctrlData[6] = 0x00u; s.ctrlData[7] = 0x00u;
     const bool ok2 = CtrlTransfer(s, 0x21u, 0x09u, 0x0300u, s.ifNum, 64u, s.ctrlData, 300);
 
-    LogInfo("[HID-USB] Steam Controller (if=%u PID=0x%04X) Lizard OFF: clearMappings=%d trackpadsNone=%d.",
-            static_cast<unsigned>(s.ifNum), static_cast<unsigned>(s.pid), ok1 ? 1 : 0, ok2 ? 1 : 0);
+    
     return ok1 || ok2;
 }
 
@@ -769,7 +768,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
         u32 openedEp0 = 0u;
         const long stEp0 = UsbdDpc_OpenDefaultEndpoint(s.device, &openedEp0);
         if (!NT_SUCCESS(stEp0) || openedEp0 == 0u) {
-            SetError(s, "OpenDefaultEndpoint fallo");
+            SetError(s, "OpenDefaultEndpoint failed");
             return false;
         }
         s.ctrlTrb.trb.endpoint = openedEp0;
@@ -778,7 +777,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
 
     memset(s.cfgBuf, 0, sizeof(s.cfgBuf));
     if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, 9, s.cfgBuf, 800)) {
-        SetError(s, "GET config header fallo");
+        SetError(s, "GET config header failed");
         return false;
     }
     const u16 total = ReadLe16(&s.cfgBuf[2]);
@@ -790,13 +789,13 @@ static bool RunInitSequence(HidUsbSlot& s) {
     if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, want, s.cfgBuf, 1200)) {
         Sleep(15);
         if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, want, s.cfgBuf, 1200)) {
-            SetError(s, "GET config full fallo");
+            SetError(s, "GET config failed");
             return false;
         }
     }
 
     if (!ParseConfigurationForInterface(s) || s.epAddr == 0) {
-        SetError(s, "HID sin endpoint interrupt IN");
+        SetError(s, "no interrupt IN endpoint");
         return false;
     }
 
@@ -818,7 +817,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
         s.info.vid = s.vid;
         s.info.pid = s.pid;
         parsed = true;
-        LogInfo("[HID-USB] slot %d: Xbox Clasica XID (%04X:%04X) detectada.",
+        LogInfo("[HID-USB] slot %d: original Xbox controller (%04X:%04X).",
                 SlotIndex(&s), static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
     } else if (s.isGip != 0u) {
         HidProfile prof;
@@ -906,7 +905,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
             s.info.vid = s.vid;
             s.info.pid = s.pid;
             parsed = true;
-            LogInfo("[HID-USB] slot %d: mando 360 por HID (%04X:%04X), layout XInput.",
+            LogInfo("[HID-USB] slot %d: 360 controller over HID (%04X:%04X).",
                     SlotIndex(&s), static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
         }
         const bool flydigiVendorIf =
@@ -939,7 +938,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
             s.info.vid  = s.vid;
             s.info.pid  = s.pid;
             parsed = true;
-            LogInfo("[HID-USB] slot %d: usando protocolo Boot HID (%s).",
+            LogInfo("[HID-USB] slot %d: boot protocol (%s).",
                     SlotIndex(&s), Hid_KindName(s.info.kind));
         }
         if (!parsed) {
@@ -958,18 +957,16 @@ static bool RunInitSequence(HidUsbSlot& s) {
                 s.info.vid = s.vid;
                 s.info.pid = s.pid;
                 parsed = true;
-                LogInfo("[HID-USB] slot %d: usando perfil fijo %s (%04X:%04X) sin descriptor.",
+                LogInfo("[HID-USB] slot %d: built-in profile %s (%04X:%04X), no descriptor.",
                         SlotIndex(&s), Hid_FamilyName(prof.family),
                         static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
             } else if (gotDesc && s.info.fieldCount == 0 && s.info.kind == HID_KIND_OTHER) {
-                LogInfo("[HID-USB] slot %d: interfaz vendor sin controles (VID=0x%04X PID=0x%04X if=%u), ignorada.",
-                        SlotIndex(&s), static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid),
-                        static_cast<unsigned>(s.ifNum));
+                
                 return false;
             }
         }
         if (!parsed) {
-            SetError(s, gotDesc ? "report descriptor no interpretable" : "GET report descriptor fallo");
+            SetError(s, gotDesc ? "report descriptor not usable" : "GET report descriptor failed");
             return false;
         }
         s.info.vid = s.vid;
@@ -980,7 +977,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
     const NTSTATUS st = static_cast<NTSTATUS>(UsbdDpc_OpenEndpoint(
         s.device, kEpTypeInterrupt, s.epAddr, s.maxPkt, s.interval, &openedEpIn));
     if (!NT_SUCCESS(st) || openedEpIn == 0u) {
-        SetError(s, "OpenEndpoint interrupt fallo");
+        SetError(s, "OpenEndpoint failed");
         return false;
     }
     s.intTrb.endpoint = openedEpIn;
@@ -1030,8 +1027,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
             memcpy(s.ctrlData, kDs3Handshake, sizeof(kDs3Handshake));
             ok = CtrlTransfer(s, 0x21u, 0x09u, 0x03F4u, 0u, 4u, s.ctrlData, 900);
         }
-        LogInfo("[HID-USB] slot %d: handshake DS3 0xF4 %s.",
-                SlotIndex(&s), ok ? "OK" : "sin respuesta (se continua)");
+        
         {
             u8 localBd[6];
             if (BtDriver_GetLocalBdAddr(localBd)) {
@@ -1049,12 +1045,12 @@ static bool RunInitSequence(HidUsbSlot& s) {
                     pairOk = CtrlTransfer(s, 0x21u, 0x09u, 0x03F5u, 0u, 8u, pair, 900);
                 }
                 LogInfo("[HID-USB] slot %d: sixpair master BD_ADDR %s -> %02X:%02X:%02X:%02X:%02X:%02X.",
-                        SlotIndex(&s), pairOk ? "OK" : "sin respuesta",
+                        SlotIndex(&s), pairOk ? "OK" : "no answer",
                         static_cast<unsigned>(localBd[5]), static_cast<unsigned>(localBd[4]),
                         static_cast<unsigned>(localBd[3]), static_cast<unsigned>(localBd[2]),
                         static_cast<unsigned>(localBd[1]), static_cast<unsigned>(localBd[0]));
             } else {
-                LogInfo("[HID-USB] slot %d: sixpair omitido (adaptador BT aun sin BD_ADDR).",
+                LogInfo("[HID-USB] slot %d: DS3 not paired to the dongle, its address is not known yet.",
                         SlotIndex(&s));
             }
         }
@@ -1122,7 +1118,7 @@ struct CloseLockGuard {
 };
 
 static void QuarantineSlotOnStuckClose(HidUsbSlot& s, const char* why) {
-    LogError("[HID-USB] slot %d en cuarentena durante cierre (%s; in=%ld cb=%ld out=%ld ctrl=%ld ep=%08X/%08X/%08X).",
+    LogError("[HID-USB] slot %d still busy while closing (%s; in=%ld cb=%ld out=%ld ctrl=%ld ep=%08X/%08X/%08X).",
              SlotIndex(&s), why ? why : "timeout",
              static_cast<long>(InterlockedCompareExchange(&s.inFlight, 0, 0)),
              static_cast<long>(InterlockedCompareExchange(&s.cbDepth, 0, 0)),
@@ -1391,9 +1387,7 @@ static void DecodePendingReports(HidUsbSlot& s) {
                     pos += _snprintf(hexBuf + pos, sizeof(hexBuf) - pos, "%02X ", static_cast<unsigned>(data[bi]));
                 }
                 hexBuf[sizeof(hexBuf) - 1] = '\0';
-                LogInfo("[HID-USB] Flydigi %04X:%04X if=%u reporte no decodificado (len=%u): %s",
-                        static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid),
-                        static_cast<unsigned>(s.ifNum), static_cast<unsigned>(len), hexBuf);
+                
             }
         }
         InterlockedIncrement(&s.reports);
@@ -1423,20 +1417,17 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
     const int idx = SlotIndex(&s);
 
     if (InterlockedExchange(&g_matchLogPending, 0) != 0) {
-        LogInfo("[HID-USB] match aceptado VID=0x%04X PID=0x%04X if=%u (pendiente de AddDevice).",
-                static_cast<unsigned>(InterlockedCompareExchange(&g_lastMatchVid, 0, 0)),
-                static_cast<unsigned>(InterlockedCompareExchange(&g_lastMatchPid, 0, 0)),
-                static_cast<unsigned>(InterlockedCompareExchange(&g_lastMatchIf, 0, 0)));
+        
     }
     if (InterlockedExchange(&g_addFailPending, 0) != 0) {
-        LogError("[HID-USB] AddDevice fallo (motivo=%d VID=0x%04X PID=0x%04X).",
+        LogError("[HID-USB] AddDevice failed (%d VID=0x%04X PID=0x%04X).",
                  static_cast<int>(InterlockedCompareExchange(&g_addFailReason, 0, 0)),
                  static_cast<unsigned>(InterlockedCompareExchange(&g_addFailVid, 0, 0)),
                  static_cast<unsigned>(InterlockedCompareExchange(&g_addFailPid, 0, 0)));
     }
 
     if (InterlockedExchange(&s.pendingErrorLog, 0) != 0) {
-        LogError("[HID-USB] slot %d: errores de interrupcion repetidos (ultimo 0x%08X).",
+        LogError("[HID-USB] slot %d: repeated errors (last 0x%08X).",
                  idx, static_cast<unsigned>(InterlockedCompareExchange(&s.lastErrorStatus, 0, 0)));
     }
 
@@ -1449,8 +1440,7 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
         _snwprintf(msg, 159, L"AnyLink 360: HID connected: %s", name);
         msg[159] = L'\0';
         ShowConsoleNotification(msg);
-        LogInfo("[HID-USB] slot %d conectado: %s (VID=0x%04X PID=0x%04X if=%u sub=%u proto=%u "
-                "ep=0x%02X epOut=0x%02X(h=0x%08X) maxPkt=%u int=%u campos=%u reportIds=%u tipo=%s familia=%s protocolo=%s)",
+        LogInfo("[HID-USB] slot %d connected: %s (VID=0x%04X PID=0x%04X if=%u sub=%u proto=%u ep=0x%02X epOut=0x%02X(h=0x%08X) maxPkt=%u int=%u fields=%u reportIds=%u type=%s family=%s protocol=%s)",
                 idx, s.name,
                 static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid),
                 static_cast<unsigned>(s.ifNum), static_cast<unsigned>(s.subClass),
@@ -1474,7 +1464,7 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
         _snwprintf(msg, 199, L"AnyLink 360: HID error: %s", err);
         msg[199] = L'\0';
         ShowConsoleNotification(msg);
-        LogError("[HID-USB] slot %d fallo: %s", idx, s.lastError);
+        LogError("[HID-USB] slot %d failed: %s", idx, s.lastError);
     }
 
     if (InterlockedExchange(&s.notifyDetached, 0) != 0) {
@@ -1486,7 +1476,7 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
         _snwprintf(msg, 159, L"AnyLink 360: HID disconnected: %s", name);
         msg[159] = L'\0';
         ShowConsoleNotification(msg);
-        LogInfo("[HID-USB] slot %d desconectado: %s", idx, s.name);
+        LogInfo("[HID-USB] slot %d disconnected: %s", idx, s.name);
     }
 
     if (InterlockedExchange(&g_slotLimitPending, 0) != 0) {
@@ -1494,7 +1484,7 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
         _snwprintf(msg, 159, L"AnyLink 360: HID slots full (max %u)", static_cast<unsigned>(HID_USB_MAX_SLOTS));
         msg[159] = L'\0';
         ShowConsoleNotification(msg);
-        LogError("[HID-USB] limite de %d slots HID alcanzado; dispositivo no reclamado.",
+        LogError("[HID-USB] All %d slots are used; device ignored.",
                  HID_USB_MAX_SLOTS);
     }
 }
@@ -1688,11 +1678,7 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
         if ((s.info.family == HID_FAMILY_PS4 || s.info.family == HID_FAMILY_PS5) &&
             (!sent || (s.rumbleLogged == 0u && (left > 0u || right > 0u)))) {
             if (sent && (left > 0u || right > 0u)) s.rumbleLogged = 1u;
-            LogInfo("[HID-USB] slot %d rumble %s: via=%s ok=%d outSt=0x%08X ctrlSt=0x%08X L=%u R=%u",
-                    SlotIndex(&s), Hid_FamilyName(s.info.family), viaStr, sent ? 1 : 0,
-                    static_cast<unsigned>(InterlockedCompareExchange(&s.outStatus, 0, 0)),
-                    static_cast<unsigned>(InterlockedCompareExchange(&s.ctrlStatus, 0, 0)),
-                    static_cast<unsigned>(left8), static_cast<unsigned>(right8));
+            
         }
         if (sent) {
             s.rumbleFailCount = 0u;
@@ -1706,7 +1692,7 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
                                  s.info.family == HID_FAMILY_PS5) ? 10u : 3u;
             if (++s.rumbleFailCount >= maxFails) {
                 s.rumbleDisabled = 1u;
-                LogInfo("[HID-USB] slot %d: vibracion deshabilitada tras fallos repetidos.", SlotIndex(&s));
+                LogInfo("[HID-USB] slot %d: vibration off after repeated errors.", SlotIndex(&s));
             }
         }
     }
@@ -1739,7 +1725,7 @@ static void ServiceSlot(HidUsbSlot& s, DWORD now) {
         if (InterlockedExchange(&s.needInit, 0) != 0) {
             if (!RunInitSequence(s)) {
                 if (s.lastError[0] != '\0') {
-                    LogError("[HID-USB] slot %d inicializacion fallida: %s", SlotIndex(&s), s.lastError);
+                    LogError("[HID-USB] slot %d could not start: %s", SlotIndex(&s), s.lastError);
                 }
                 ReleaseSlotOnFailure(s);
             }
@@ -1770,7 +1756,7 @@ static void ServiceAllSlots() {
         __try {
             ServiceSlot(g_slots[i], now);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            LogError("[HID-USB] Excepcion en slot %d: 0x%08X", i,
+            LogError("[HID-USB] Exception in slot %d: 0x%08X", i,
                      static_cast<unsigned>(GetExceptionCode()));
         }
     }
@@ -1937,21 +1923,11 @@ static void HidWorkerLoop() {
                 for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
                     HidUsbSlot& s = g_slots[i];
                     if (InterlockedCompareExchange(&s.attached, 0, 0) == 0) continue;
-                    LogInfo("[HID-USB] slot %d %s reports=%u dropped=%u battery=%d ready=%d "
-                            "armed=%d inFlight=%d errors=%d ep=0x%08X",
-                            i, s.name,
-                            static_cast<unsigned>(InterlockedCompareExchange(&s.reports, 0, 0)),
-                            static_cast<unsigned>(InterlockedCompareExchange(&s.dropped, 0, 0)),
-                            static_cast<int>(InterlockedCompareExchange(&s.battery, 0, 0)),
-                            static_cast<int>(InterlockedCompareExchange(&s.ready, 0, 0)),
-                            static_cast<int>(InterlockedCompareExchange(&s.armed, 0, 0)),
-                            static_cast<int>(InterlockedCompareExchange(&s.inFlight, 0, 0)),
-                            static_cast<int>(InterlockedCompareExchange(&s.errors, 0, 0)),
-                            static_cast<unsigned>(s.epIn));
+                    
                 }
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            LogError("[HID-USB] Excepcion en worker: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+            LogError("[HID-USB] Exception in the worker: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
         }
         Sleep(10);
     }
@@ -1993,7 +1969,7 @@ bool HidUsb_Initialize() {
 
         if (!g_api.pAddComplete || !g_api.pOpenDefault || !g_api.pOpenEndpoint || !g_api.pQueueAsync ||
             !g_api.pCloseDefault || !g_api.pCloseEndpoint || !g_api.pRemoveComplete || !g_api.pCancelAsync) {
-            LogError("[HID-USB] Faltan exports USBD; HID USB deshabilitado.");
+            LogError("[HID-USB] USB functions not found; wired controllers are off.");
             return false;
         }
 
@@ -2012,15 +1988,15 @@ bool HidUsb_Initialize() {
             XSetThreadProcessor(g_workerThread, 3);
             ResumeThread(g_workerThread);
         } else {
-            LogError("[HID-USB] No se pudo crear el hilo HID; se usara el bucle principal.");
+            LogError("[HID-USB] Could not create the thread; using the main loop.");
         }
 
-        LogInfo("[HID-USB] Modulo HID USB listo: %d slots, mismo driver USBD (sin segundo registro). Captura %s.",
+        LogInfo("[HID-USB] Ready: %d slots, capture %s.",
                 HID_USB_MAX_SLOTS,
-                (InterlockedCompareExchange(&g_enabled, 0, 0) != 0) ? "ACTIVADA" : "DESACTIVADA");
+                (InterlockedCompareExchange(&g_enabled, 0, 0) != 0) ? "on" : "off");
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("[HID-USB] Excepcion al inicializar: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+        LogError("[HID-USB] Exception while starting: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
         return false;
     }
 }
@@ -2072,7 +2048,7 @@ void HidUsb_TickPassive() {
             ServiceAllSlots();
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("[HID-USB] Excepcion en TickPassive: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+        LogError("[HID-USB] Exception in TickPassive: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
     }
 }
 

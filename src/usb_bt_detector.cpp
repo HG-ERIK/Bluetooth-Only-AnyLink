@@ -9,7 +9,7 @@ UsbBtDetector::UsbBtDetector() {
 }
 
 bool UsbBtDetector::Initialize() {
-    LogInfo("Inicializando detector USB Bluetooth (clase HCI 0xE0/0x01/0x01)...");
+    
     return true;
 }
 

@@ -326,7 +326,7 @@ static void LogFirmwareSearchDiagnostics(const char* appsDir, const char* const*
             roots[rootCount++] = kFwRoots[i];
         }
     }
-    LogInfo("[BT-FW-STORE] Diagnostico de busqueda (%d candidatos, appsDir='%s'):",
+    LogInfo("[BT-FW-STORE] Search details (%d names, appsDir='%s'):",
             count, (appsDir && appsDir[0]) ? appsDir : "(vacio)");
     for (int r = 0; r < rootCount; ++r) {
         char fwDir[320];
@@ -350,10 +350,10 @@ static void LogFirmwareSearchDiagnostics(const char* appsDir, const char* const*
                 FwStore_Close(&probe);
                 const char* reason = "ok";
                 if (!FwStore_ValidateCandidate(names[c], hdr, got, sz, &reason)) {
-                    LogError("[BT-FW-STORE]     '%s': RECHAZADO (%u B, motivo=%s)",
+                    LogError("[BT-FW-STORE]     '%s': refused (%u B, %s)",
                              names[c], static_cast<unsigned>(sz), reason);
                 } else {
-                    LogInfo("[BT-FW-STORE]     '%s': EXISTE (%u B, valido)",
+                    LogInfo("[BT-FW-STORE]     '%s': found (%u B)",
                             names[c], static_cast<unsigned>(sz));
                 }
             } else {
@@ -399,7 +399,7 @@ bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int 
             FwStore_Close(&probe);
             const char* reason = "ok";
             if (!FwStore_ValidateCandidate(name, hdr, got, sz, &reason)) {
-                LogError("[BT-FW-STORE] Candidato rechazado '%s' (%u B, motivo=%s).",
+                LogError("[BT-FW-STORE] Refused '%s' (%u B, %s).",
                          outPath, static_cast<unsigned>(sz), reason);
                 continue;
             }
@@ -408,7 +408,7 @@ bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int 
                 _snprintf(outRoot, rootCap, "%s", roots[r]);
                 outRoot[rootCap - 1u] = '\0';
             }
-            LogInfo("[BT-FW-STORE] Encontrado '%s' (%u B).", outPath, static_cast<unsigned>(sz));
+            LogInfo("[BT-FW-STORE] Found '%s' (%u B).", outPath, static_cast<unsigned>(sz));
             return true;
         }
     }

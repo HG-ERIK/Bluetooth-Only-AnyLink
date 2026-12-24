@@ -330,11 +330,11 @@ const char* Hid_ModelName(u8 model) {
         case HID_MODEL_WII_REMOTE:       return "Wii Remote";
         case HID_MODEL_WII_CLASSIC:      return "Wii Classic";
         case HID_MODEL_WIIU_PRO:         return "Wii U Pro";
-        case HID_MODEL_PS2_ADAPTER:      return "PS2 adaptador";
+        case HID_MODEL_PS2_ADAPTER:      return "PS2 adapter";
         case HID_MODEL_DIRECTINPUT:      return "DirectInput";
         case HID_MODEL_ANDROID:          return "Android HID";
         case HID_MODEL_STEAM_CONTROLLER: return "Steam Controller";
-        case HID_MODEL_GENERIC:          return "HID generico";
+        case HID_MODEL_GENERIC:          return "Generic HID";
         default:                         return "Desconocido";
     }
 }
@@ -349,7 +349,7 @@ const char* Hid_ProtocolName(u8 protocol) {
         case HID_PROTO_ANDROID:    return "Android HID";
         case HID_PROTO_XINPUT:     return "XInput nativo";
         case HID_PROTO_GIP:        return "Xbox GIP";
-        default:                   return "HID generico";
+        default:                   return "Generic HID";
     }
 }
 

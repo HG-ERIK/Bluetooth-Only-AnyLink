@@ -46,7 +46,7 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
         ctx->firmwareState = BTC_FW_MISSING;
         ctx->firmwareRequired = true;
         _snprintf(ctx->reason, sizeof(ctx->reason) - 1u,
-                  "Firmware no encontrado en %s (%s)", FwStore_GetRootsLabel(), selected);
+                  "Firmware not found in %s (%s)", FwStore_GetRootsLabel(), selected);
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         LogError("[BT-FW][GEN] %s", ctx->reason);
         return false;
@@ -57,7 +57,7 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
     if (!FwStore_Open(path, &fw)) {
         ctx->firmwareState = BTC_FW_FAILED;
         ctx->firmwareRequired = true;
-        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "No se pudo abrir %s", path);
+        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Could not open %s", path);
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         return false;
     }
@@ -88,7 +88,7 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
     if (!ok) {
         ctx->firmwareState = BTC_FW_FAILED;
         ctx->firmwareRequired = true;
-        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Fallo enviando %s (%u frags)",
+        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Could not send %s (%u frags)",
                   selected, static_cast<unsigned>(totalFrags));
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         return false;

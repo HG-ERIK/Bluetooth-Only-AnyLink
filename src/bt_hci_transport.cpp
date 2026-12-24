@@ -17,7 +17,7 @@ bool BtHciTransport::SendHciCommand(u16 opcode, const u8* params, u8 paramLen) {
         memcpy(&packet[3], params, paramLen);
     }
 
-    LogInfo("HCI CMD -> opcode 0x%04X (%u bytes)", static_cast<unsigned>(opcode), static_cast<unsigned>(paramLen));
+    
     return true;
 }
 

@@ -565,12 +565,9 @@ static void ParseSdpHidRecord(BtHidSlot& s) {
                                 s.info.vid      = 0x057Eu;
                                 s.info.pid      = 0x2009u;
                                 s.info.hasReportIds = 1u;
-                                LogInfo("[BT-HID] slot descriptor Switch Pro detectado por Report IDs 0x30/0x21.");
+                                
                             }
-                            LogInfo("[BT-HID] SDP 0x1124 OK: reportDesc=%uB campos=%u reportIds=%u.",
-                                    static_cast<unsigned>(repLen),
-                                    static_cast<unsigned>(s.info.fieldCount),
-                                    static_cast<unsigned>(s.info.hasReportIds));
+                            
                             return;
                         }
                     }
@@ -578,7 +575,7 @@ static void ParseSdpHidRecord(BtHidSlot& s) {
             }
         }
     }
-    LogInfo("[BT-HID] SDP 0x1124 sin HIDDescriptorList usable (se usa perfil/fallback).");
+    
 }
 
 static void StartHidChannels(int idx, BtHidSlot& s) {
@@ -587,8 +584,7 @@ static void StartHidChannels(int idx, BtHidSlot& s) {
         s.authRequested = true;
         s.stage = BTHID_STAGE_AUTH_WAIT;
         s.stageElapsedMs = 0u;
-        LogInfo("[BT-HID] slot %d solicitando autenticacion/General Bonding h=0x%04X...",
-                idx, static_cast<unsigned>(s.aclHandle));
+        
         g_tr.requestAuth(s.aclHandle);
         return;
     }
@@ -887,7 +883,7 @@ static void ActivateReadyIfOpen(int idx, BtHidSlot& s) {
         PushPairedDevice(s);
     }
 
-    LogInfo("[BT-HID] slot %d listo: %s [%s] (familia=%s campos=%u).",
+    LogInfo("[BT-HID] slot %d ready: %s [%s] (family=%s fields=%u).",
             idx, s.displayName, s.macStr,
             Hid_FamilyName(s.info.family),
             static_cast<unsigned>(s.info.fieldCount));
@@ -1085,18 +1081,7 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
 
     if (!s.rawLogged) {
         s.rawLogged = true;
-        LogInfo("[BT-HID] raw report slot=%d len=%u: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X",
-                idx, static_cast<unsigned>(repLen),
-                static_cast<unsigned>(repLen > 0 ? rep[0] : 0),
-                static_cast<unsigned>(repLen > 1 ? rep[1] : 0),
-                static_cast<unsigned>(repLen > 2 ? rep[2] : 0),
-                static_cast<unsigned>(repLen > 3 ? rep[3] : 0),
-                static_cast<unsigned>(repLen > 4 ? rep[4] : 0),
-                static_cast<unsigned>(repLen > 5 ? rep[5] : 0),
-                static_cast<unsigned>(repLen > 6 ? rep[6] : 0),
-                static_cast<unsigned>(repLen > 7 ? rep[7] : 0),
-                static_cast<unsigned>(repLen > 8 ? rep[8] : 0),
-                static_cast<unsigned>(repLen > 9 ? rep[9] : 0));
+        
     }
 
     if (repLen >= 10u && rep[0] == 0x07u &&
@@ -1107,7 +1092,7 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
             s.info.protocol = HID_PROTO_ANDROID;
             if (s.info.brand == HID_BRAND_GENERIC) s.info.brand = HID_BRAND_IPEGA;
             InterlockedIncrement(&g_generation);
-            LogInfo("[BT-HID] slot %d Report 0x07 sin descriptor -> GAMEPAD (Android/iPega).", idx);
+            
         }
     }
 
@@ -1186,7 +1171,7 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
          s.info.brand == HID_BRAND_GAMESIR || s.info.vid == 0x2717u ||
          (s.info.family == HID_FAMILY_GENERIC && s.info.fieldCount == 0u))) {
         decoded = Hid_DecodeXiaomiBt(rep, repLen, st);
-        if (decoded) LogInfo("[BT-HID] slot %d reporte 0x04 -> layout Xiaomi/Android.", idx);
+        if (decoded) ;
     }
     if (!decoded && (s.info.family != HID_FAMILY_GENERIC || s.info.fieldCount > 0u)) {
         decoded = Hid_DecodeGamepad(s.info, rep, repLen, st);
@@ -1316,7 +1301,7 @@ int BtHid_OnAclConnected(u16 aclHandle, const u8 bdAddr[6], const char* macStr,
     InterlockedExchange(&s.active, 1);
     InterlockedIncrement(&g_generation);
 
-    LogInfo("[BT-HID] slot %d ACL abierto h=0x%04X [%s] (%s) initiator=%d.",
+    LogInfo("[BT-HID] slot %d linked h=0x%04X [%s] (%s) initiator=%d.",
             pick, static_cast<unsigned>(aclHandle), s.macStr,
             s.displayName, initiator ? 1 : 0);
 
@@ -1345,7 +1330,7 @@ void BtHid_OnAclDisconnected(u16 aclHandle) {
     InterlockedExchange(&s.battery, 0xFF);
     InterlockedIncrement(&g_generation);
 
-    LogInfo("[BT-HID] slot %d desconectado: %s [%s].", idx, snap.displayName, snap.macStr);
+    LogInfo("[BT-HID] slot %d disconnected: %s [%s].", idx, snap.displayName, snap.macStr);
     if (wasReady) {
         NotifyDisconnected(snap);
     }
@@ -1360,7 +1345,7 @@ void BtHid_OnSimplePairingComplete(const u8 bdAddr[6], u8 status) {
         s.sspDone = true;
         s.sspElapsedMs = 0u;
         s.stageElapsedMs = 0u;
-        LogInfo("[BT-HID] slot %d Simple Pairing status=0x%02X.", i, static_cast<unsigned>(status));
+        
         if (status != 0x00u && s.stage == BTHID_STAGE_AUTH_WAIT) {
             s.authDone = true;
             StartHidChannels(i, s);
@@ -1376,7 +1361,7 @@ void BtHid_OnAuthComplete(u16 aclHandle, u8 status) {
     s.authDone = true;
     s.stageElapsedMs = 0u;
     if (status != 0x00u) {
-        LogInfo("[BT-HID] slot %d Auth status=0x%02X -> continuando a HID (fail-open).",
+        LogInfo("[BT-HID] slot %d authentication status=0x%02X; continuing.",
                 idx, static_cast<unsigned>(status));
         s.authRetryPending = false;
         if (!s.ctrlRequested || !s.intrRequested) {
@@ -1398,7 +1383,7 @@ void BtHid_OnSecurityReady(u16 aclHandle, bool encrypted) {
         const bool shouldOpen = (s.stage == BTHID_STAGE_AUTH_WAIT) || s.authRetryPending;
         s.authRetryPending = false;
         if (shouldOpen || (s.initiator && (!s.ctrlRequested || (s.ctrlLocalConf && s.ctrlRemoteConf && !s.intrRequested)))) {
-            LogInfo("[BT-HID] slot %d enlace cifrado OK -> abriendo canales HID.", idx);
+            
             StartHidChannels(idx, s);
         }
     } else if (s.stage == BTHID_STAGE_AUTH_WAIT) {
@@ -1439,7 +1424,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                 s.sdpDcid        = remoteScid;
                 s.sdpLocalConf   = false;
                 s.sdpRemoteConf  = false;
-                LogInfo("[BT-HID] slot %d ConnReq SDP entrante (scid=0x%04X).", idx, static_cast<unsigned>(remoteScid));
+                
                 g_tr.sendL2capConnRsp(aclHandle, sig->id, BT_HID_SCID_SDP(idx), remoteScid, 0u, 0u);
                 g_tr.sendL2capConfigReq(aclHandle, s.sdpDcid, true);
             } else if (psm == L2CAP_PSM_HID_CTRL && g_tr.sendL2capConnRsp && g_tr.sendL2capConfigReq) {
@@ -1447,7 +1432,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                 s.ctrlLocalConf  = false;
                 s.ctrlRemoteConf = false;
                 s.ctrlRequested  = true;
-                LogInfo("[BT-HID] slot %d ConnReq HID_CTRL (scid=0x%04X).", idx, static_cast<unsigned>(remoteScid));
+                
                 g_tr.sendL2capConnRsp(aclHandle, sig->id, BT_HID_SCID_CTRL(idx), remoteScid, 0u, 0u);
                 g_tr.sendL2capConfigReq(aclHandle, s.ctrlDcid, false);
             } else if (psm == L2CAP_PSM_HID_INTR && g_tr.sendL2capConnRsp && g_tr.sendL2capConfigReq) {
@@ -1455,7 +1440,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                 s.intrLocalConf  = false;
                 s.intrRemoteConf = false;
                 s.intrRequested  = true;
-                LogInfo("[BT-HID] slot %d ConnReq HID_INTR (scid=0x%04X).", idx, static_cast<unsigned>(remoteScid));
+                
                 g_tr.sendL2capConnRsp(aclHandle, sig->id, BT_HID_SCID_INTR(idx), remoteScid, 0u, 0u);
                 g_tr.sendL2capConfigReq(aclHandle, s.intrDcid, false);
             } else if (g_tr.sendL2capConnRsp) {
@@ -1492,7 +1477,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                         }
                         s.authRetryPending = true;
                         s.stageElapsedMs = 0u;
-                        LogInfo("[BT-HID] slot %d Security Block L2CAP res=0x%04X -> esperando seguridad (%u/3).",
+                        LogInfo("[BT-HID] slot %d security block 0x%04X; waiting (%u/3).",
                                 idx, static_cast<unsigned>(result), static_cast<unsigned>(s.securityRetries));
                         if (!s.authRequested && g_tr.requestAuth) {
                             s.authRequested = true;
@@ -1502,7 +1487,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                             StartHidChannels(idx, s);
                         }
                     } else {
-                        LogError("[BT-HID] slot %d rechazo L2CAP HID scid=0x%04X res=0x%04X.",
+                        LogError("[BT-HID] slot %d channel refused scid=0x%04X res=0x%04X.",
                                  idx, static_cast<unsigned>(scid), static_cast<unsigned>(result));
                     }
                 }
@@ -1657,7 +1642,7 @@ void BtHid_OnRemoteName(const u8 bdAddr[6], const char* name) {
         ApplyCodKind(s);
         BuildDisplayName(s);
         InterlockedIncrement(&g_generation);
-        LogInfo("[BT-HID] slot %d nombre remoto: %s -> familia=%s.",
+        LogInfo("[BT-HID] slot %d name: %s, family=%s.",
                 i, s.displayName, Hid_FamilyName(s.info.family));
 
         if (InterlockedCompareExchange(&s.ready, 0, 0) != 0) {
@@ -1731,11 +1716,11 @@ void BtHid_Tick(u32 elapsedMs) {
                         static const u8 kDs3Wake[6] = { 0x53u, 0xF4u, 0x42u, 0x03u, 0x00u, 0x00u };
                         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs3Wake, sizeof(kDs3Wake));
                         SendPs3OutputReport(s, 0u, 0u, static_cast<u8>(s.lastPlayer & 3u));
-                        LogInfo("[BT-HID] slot %d sin reportes -> enviado wake PS3 BT 0xF4.", i);
+                        
                     }
                     if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u) {
                         SendSwitchProSubcmd(s, 0x03u, 0x30u);
-                        LogInfo("[BT-HID] slot %d sin reportes -> reenviado Switch Pro 0x03 0x30.", i);
+                        
                     }
                 }
             }
@@ -1777,20 +1762,20 @@ void BtHid_Tick(u32 elapsedMs) {
             }
         } else if (s.stage == BTHID_STAGE_AUTH_WAIT) {
             if ((s.authDone && s.stageElapsedMs >= 600u) || s.stageElapsedMs >= 3500u) {
-                LogInfo("[BT-HID] slot %d auth timeout/listo -> abriendo canales HID.", i);
+                
                 StartHidChannels(i, s);
             }
         } else if (s.stage == BTHID_STAGE_SDP_OPENING || s.stage == BTHID_STAGE_SDP_QUERY) {
             if (s.stageElapsedMs >= 2000u) {
-                LogInfo("[BT-HID] slot %d SDP timeout -> abriendo HID CTRL/INTR (fail-open).", i);
+                
                 StartHidChannels(i, s);
             }
         } else if (s.stage == BTHID_STAGE_WAIT_INCOMING) {
             if (s.ctrlLocalConf && s.ctrlRemoteConf && !s.intrRequested && s.stageElapsedMs >= 1500u) {
-                LogInfo("[BT-HID] slot %d CTRL listo sin INTR entrante -> abriendo HID_INTR.", i);
+                
                 StartHidChannels(i, s);
             } else if (s.stageElapsedMs >= 3500u && !s.ctrlRequested) {
-                LogInfo("[BT-HID] slot %d mando entrante en espera -> abriendo HID CTRL/INTR.", i);
+                
                 StartHidChannels(i, s);
             }
         } else if (s.stage == BTHID_STAGE_CTRL_OPENING || s.stage == BTHID_STAGE_INTR_OPENING) {
@@ -1799,19 +1784,19 @@ void BtHid_Tick(u32 elapsedMs) {
                     ++s.chRetry;
                     s.ctrlRequested = true;
                     g_tr.sendL2capConnReq(s.aclHandle, L2CAP_PSM_HID_CTRL, BT_HID_SCID_CTRL(i));
-                    LogInfo("[BT-HID] slot %d reintento HID_CTRL (%u).",
+                    LogInfo("[BT-HID] slot %d control channel retry (%u).",
                             i, static_cast<unsigned>(s.chRetry));
                 } else if (s.intrDcid == 0u && s.ctrlLocalConf && s.ctrlRemoteConf &&
                            g_tr.sendL2capConnReq) {
                     ++s.chRetry;
                     s.intrRequested = true;
                     g_tr.sendL2capConnReq(s.aclHandle, L2CAP_PSM_HID_INTR, BT_HID_SCID_INTR(i));
-                    LogInfo("[BT-HID] slot %d reintento HID_INTR (%u).",
+                    LogInfo("[BT-HID] slot %d interrupt channel retry (%u).",
                             i, static_cast<unsigned>(s.chRetry));
                 }
             }
             if (s.stageElapsedMs >= 15000u) {
-                LogError("[BT-HID] slot %d timeout abriendo canales HID.", i);
+                LogError("[BT-HID] slot %d timed out opening its channels.", i);
                 if (g_tr.disconnectAcl && s.aclHandle != 0u) {
                     const u16 h = s.aclHandle;
                     BtHid_OnAclDisconnected(h);
@@ -1893,7 +1878,7 @@ u32 BtHid_DisconnectAll() {
         }
     }
     if (count > 0u) {
-        LogInfo("[BT-HID] Desconectados %u mando(s) BT por solicitud del usuario.", static_cast<unsigned>(count));
+        
     }
     return count;
 }
@@ -1915,7 +1900,7 @@ u32 BtHid_DisconnectMac(const char* macStr) {
         }
     }
     if (count > 0u) {
-        LogInfo("[BT-HID] Desconectado mando BT [%s] por solicitud del usuario.", macStr);
+        
     }
     return count;
 }

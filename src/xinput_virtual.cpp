@@ -609,8 +609,7 @@ static DWORD FindBindCallback() {
     for (DWORD addr = 0x81680000u; addr < 0x817F0000u; addr += 4u) {
         if (!MmIsAddressValid(reinterpret_cast<PVOID>(addr))) continue;
         if (ValidateBindSignature(addr)) {
-            LogInfo("[XV] XamUserBindDeviceCallback por firma en 0x%08X.",
-                    static_cast<unsigned>(addr));
+            
             return addr;
         }
     }
@@ -807,7 +806,7 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
     FindFreeUser(user, v);
     if (user >= 4u) {
         if (InterlockedExchange(&g_bindFailLogged, 1) == 0) {
-            LogInfo("[XV] No hay jugador libre (0-3) para el mando HID; esperando.");
+            LogInfo("[XV] No free player for the controller; waiting.");
         }
         return false;
     }
@@ -835,7 +834,7 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
     if (g_bind && !BindFunctionStillValid()) {
         g_bind = NULL;
         if (InterlockedExchange(&g_bindInvalidLogged, 1) == 0) {
-            LogError("[XV] Firma de XamUserBindDeviceCallback alterada (Stealth/parche); bind desactivado en caliente.");
+            LogError("[XV] XamUserBindDeviceCallback was changed by someone else; bind is off.");
         }
     }
 
@@ -846,8 +845,7 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
         if (assigned < 4u &&
             !physOccupied[assigned] && FindSlotByUser(assigned, v) < 0) {
             if (st != 0) {
-                LogInfo("[XV] slot %d bind devolvio 0x%08X pero asigno P%u; se acepta igual.",
-                        v, static_cast<unsigned>(st), static_cast<unsigned>(assigned) + 1u);
+                
             }
             finalUser = static_cast<LONG>(assigned);
             InterlockedExchange(&vs.bound, 1);
@@ -925,7 +923,7 @@ static void UnbindSlot(int v) {
     }
     const DWORD nowMs = AnyLink_NowMs();
     vs.unbindAtMs = (nowMs != 0u) ? nowMs : 1u;
-    LogInfo("[XV] Slot %d desvinculado (P%d).", v, static_cast<int>(u) + 1);
+    LogInfo("[XV] Slot %d released (P%d).", v, static_cast<int>(u) + 1);
 }
 
 static void UnbindAllVirtualPads() {
@@ -943,7 +941,7 @@ bool Xv_Initialize() {
 
     __try {
         if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0) {
-            LogInfo("[XV] Inyeccion desactivada por configuracion; no se instalan hooks de entrada.");
+            
             InterlockedExchange(&g_available, -1);
             return false;
         }
@@ -951,7 +949,7 @@ bool Xv_Initialize() {
         const WORD build = (IsMemoryAddressValid(XboxKrnlVersion) ? XboxKrnlVersion->Build : 0);
         const bool knownKernel = IsSupportedKernelBuild(build);
         if (!knownKernel) {
-            LogError("[XV] Kernel %u no verificado; inyeccion XInput omitida por seguridad.",
+            LogError("[XV] Kernel %u is not verified; virtual controllers are off.",
                      static_cast<unsigned>(build));
             InterlockedExchange(&g_available, -1);
             return false;
@@ -964,10 +962,10 @@ bool Xv_Initialize() {
         void* capsTarget = ResolveModuleExport("xam.xex", 685u);
         void* capsStdTarget = ResolveModuleExport("xam.xex", 400u);
 
-        LogInfo("[XV] Boton Guide (xam@1286): %s.", g_pfnSendXenon ? "OK" : "no disponible");
+        
 
         if (!g_pfnGetState || !setTarget || !capsTarget) {
-            LogInfo("[XV] No se resolvieron los ordinales de entrada; inyeccion deshabilitada.");
+            LogInfo("[XV] Input functions not found; virtual controllers are off.");
             InterlockedExchange(&g_available, -1);
             return false;
         }
@@ -1003,7 +1001,7 @@ bool Xv_Initialize() {
             if (bindAddr != 0u) {
                 void* readTarget = ResolveModuleExport("xboxkrnl.exe", 486u);
                 if (readTarget && safeHooks && HasForeignHookAt(readTarget)) {
-                    LogInfo("[XV] Hook ajeno en XInputdReadState@486; intentando encadenar trampoline seguro.");
+                    
                 }
                 if (readTarget) {
                     g_origRead = reinterpret_cast<XInputdReadState_t>(Stub_XInputdReadState);
@@ -1040,7 +1038,7 @@ bool Xv_Initialize() {
 
         bool xamGetStateOk = false;
         if (getStateTarget && safeHooks && HasForeignHookAt(getStateTarget)) {
-            LogInfo("[XV] Hook ajeno en XamInputGetState@401; intentando encadenar trampoline seguro.");
+            
         }
         if (getStateTarget) {
             g_origGetState = reinterpret_cast<XamInputGetState_t>(Stub_XamInputGetState);
@@ -1067,7 +1065,7 @@ bool Xv_Initialize() {
         }
 
         if (setTarget && safeHooks && HasForeignHookAt(setTarget)) {
-            LogInfo("[XV] Hook ajeno en XamInputSetState@402; intentando encadenar trampoline seguro.");
+            
         }
         if (setTarget) {
             g_origSetState = reinterpret_cast<XamInputSetState_t>(Stub_XamInputSetState);
@@ -1079,7 +1077,7 @@ bool Xv_Initialize() {
             }
         }
         if (capsTarget && safeHooks && HasForeignHookAt(capsTarget)) {
-            LogInfo("[XV] Hook ajeno en XamInputGetCapabilitiesEx@685; intentando encadenar trampoline seguro.");
+            
         }
         if (capsTarget) {
             g_origGetCaps = reinterpret_cast<XamInputGetCapsEx_t>(Stub_XamInputGetCapsEx);
@@ -1091,7 +1089,7 @@ bool Xv_Initialize() {
             }
         }
         if (capsStdTarget && safeHooks && HasForeignHookAt(capsStdTarget)) {
-            LogInfo("[XV] Hook ajeno en XamInputGetCapabilities@400; intentando encadenar trampoline seguro.");
+            
         }
         if (capsStdTarget) {
             g_origGetCapsStd = reinterpret_cast<XamInputGetCaps_t>(Stub_XamInputGetCaps);
@@ -1110,7 +1108,7 @@ bool Xv_Initialize() {
                 static_cast<unsigned>(build));
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogInfo("[XV] Excepcion al inicializar: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+        LogInfo("[XV] Exception while starting: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
         if (g_hookRead.active) RestoreChainedTrampoline(g_hookRead);
         if (g_hookSetState.active) RestoreChainedTrampoline(g_hookSetState);
         if (g_hookGetCaps.active) RestoreChainedTrampoline(g_hookGetCaps);
@@ -1158,16 +1156,12 @@ void Xv_Tick() {
     if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0 &&
         InterlockedCompareExchange(&g_ogServedReads, 0, 0) > 0 &&
         InterlockedCompareExchange(&g_ogServedLogged, 1, 0) == 0) {
-        LogInfo("[XV] OG XInputdReadState virtual OK (lecturas=%ld).",
-                InterlockedCompareExchange(&g_ogServedReads, 0, 0));
+        
     }
     if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0 &&
         InterlockedCompareExchange(&g_ogSetStateStored, 0, 0) > 0 &&
         InterlockedCompareExchange(&g_ogSetStateLogged, 1, 0) == 0) {
-        LogInfo("[XV] OG XamInputSetState capturado (llamadas=%ld, ultimo L=%ld R=%ld).",
-                InterlockedCompareExchange(&g_ogSetStateStored, 0, 0),
-                InterlockedCompareExchange(&g_ogLastLeft, 0, 0),
-                InterlockedCompareExchange(&g_ogLastRight, 0, 0));
+        
     }
 
     for (int v = 0; v < kMaxXvSlots; ++v) {
@@ -1250,10 +1244,7 @@ void Xv_Tick() {
             if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0 &&
                 (sLeft != 0u || sRight != 0u) &&
                 InterlockedCompareExchange(&g_ogRumblePushLogged, 1, 0) == 0) {
-                LogInfo("[XV] OG rumble enviado (src=%ld L=%u R=%u raw L=%u R=%u).",
-                        static_cast<long>(st), static_cast<unsigned>(sLeft),
-                        static_cast<unsigned>(sRight), static_cast<unsigned>(rawLeft),
-                        static_cast<unsigned>(rawRight));
+                
             }
         }
 
@@ -1300,9 +1291,7 @@ void Xv_SetXbox1ModeEnabled(bool enabled) {
         InterlockedExchange(&g_ogRumblePushLogged, 0);
         InterlockedExchange(&g_ogLastLeft, 0);
         InterlockedExchange(&g_ogLastRight, 0);
-        LogInfo("[XV] Modo Xbox clasico %s (pads activos=%u).",
-                enabled ? "activado" : "desactivado",
-                static_cast<unsigned>(Xv_GetActiveCount()));
+        
     }
 }
 
@@ -1342,13 +1331,5 @@ int Xv_CallXamBind(u32 uid, u32 ctx, u8 category, u8 disconnect, u8* outUser) {
     }
     LeaveCriticalSection(&g_xamBindLock);
     return st;
-}
-
-u32 Xv_GetActiveCount() {
-    u32 n = 0u;
-    for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) != 0) ++n;
-    }
-    return n;
 }
 

@@ -19,5 +19,4 @@ static const u8 XV_SRC_BT      = 2;
 static const u8 XV_SRC_BLE     = 4;
 u8   Xv_GetPlayerForSource(u8 sourceType, u8 sourceSlot);
 int  Xv_CallXamBind(u32 uid, u32 ctx, u8 category, u8 disconnect, u8* outUser);
-u32  Xv_GetActiveCount();
 

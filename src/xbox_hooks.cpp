@@ -237,10 +237,10 @@ void UsbdSec_EnsurePatch(bool mayPatch) {
             if (IsMemoryAddressValid(p) && IsMemoryAddressValid(p + 1)) {
                 if (p[0] == 0x38600001u && p[1] == 0x4E800020u) {
                     authActive = true;
-                    LogInfo("[USBD] UsbdIsDeviceAuthenticated ya parcheado (canonico); se usa tal cual.");
+                    LogInfo("[USBD] UsbdIsDeviceAuthenticated is already patched.");
                 } else if (HasForeignHookAt(auth)) {
                     authActive = true;
-                    LogInfo("[USBD] UsbdIsDeviceAuthenticated con hook ajeno (no canonico); no se toca (fail-closed).");
+                    LogInfo("[USBD] UsbdIsDeviceAuthenticated has a foreign hook; left alone.");
                 } else if (mayPatch) {
 #if ANYLINK_INCLUDE_USBDSEC
                     if (!g_usbdAuthPatchedByUs) {
@@ -289,7 +289,7 @@ bool XInputCaps_EnsurePatch() {
         const WORD build = (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion))
             ? XboxKrnlVersion->Build : 0u;
         if (build != 17559u) {
-            LogInfo("[XICAPS] Build %u != 17559; XInputCapsPatch omitido (solo 17559).",
+            LogInfo("[XICAPS] Build %u is not 17559; skipped.",
                     static_cast<unsigned>(build));
             return false;
         }
@@ -308,11 +308,11 @@ bool XInputCaps_EnsurePatch() {
                 }
                 *pBail = 0x60000000u;
                 FlushPowerPCCache(pBail, 4u);
-                LogInfo("[XICAPS] Caps filler: beq -> nop (clase 2 reportara GAMEPAD).");
+                
             } else if (op == 0x60000000u) {
-                LogInfo("[XICAPS] Caps filler ya en nop; sin cambios.");
+                
             } else {
-                LogInfo("[XICAPS] Opcode inesperado en 0x800F9F98 (0x%08X); omitido (fail-closed).",
+                LogInfo("[XICAPS] Unexpected code at 0x800F9F98 (0x%08X); skipped.",
                         static_cast<unsigned>(op));
             }
         }
@@ -328,11 +328,11 @@ bool XInputCaps_EnsurePatch() {
                 }
                 *pFlags = 0x3960000Eu;
                 FlushPowerPCCache(pFlags, 4u);
-                LogInfo("[XICAPS] Caps Flags -> 0x000E aplicado.");
+                
             } else if (op == 0x3960000Eu) {
-                LogInfo("[XICAPS] Caps Flags ya en 0x000E; sin cambios.");
+                
             } else {
-                LogInfo("[XICAPS] Opcode inesperado en 0x800F9FC8 (0x%08X); omitido (fail-closed).",
+                LogInfo("[XICAPS] Unexpected code at 0x800F9FC8 (0x%08X); skipped.",
                         static_cast<unsigned>(op));
             }
         }
@@ -349,13 +349,13 @@ void XInputCaps_RestorePatch() {
             *g_xicapsBailAddr = g_xicapsBailOrig;
             FlushPowerPCCache(g_xicapsBailAddr, 4u);
             g_xicapsBailPatchedByUs = false;
-            LogInfo("[XICAPS] Caps filler restaurado.");
+            
         }
         if (g_xicapsFlagsPatchedByUs && g_xicapsFlagsAddr && IsMemoryAddressValid(g_xicapsFlagsAddr)) {
             *g_xicapsFlagsAddr = g_xicapsFlagsOrig;
             FlushPowerPCCache(g_xicapsFlagsAddr, 4u);
             g_xicapsFlagsPatchedByUs = false;
-            LogInfo("[XICAPS] Caps Flags restaurado.");
+            
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -378,7 +378,7 @@ bool InstallChainedTrampoline(
 
     if (!IsMemoryAddressValid(target) || !IsMemoryAddressValid(target + 3) ||
         !IsMemoryAddressValid(stub)   || !IsMemoryAddressValid(stub + execStubWordCapacity - 1)) {
-        LogError("Trampoline abortado: dirección target=0x%08X o stub=0x%08X inválida.",
+        LogError("[HOOK] Bad address, target=0x%08X stub=0x%08X.",
                  reinterpret_cast<u32>(target), reinterpret_cast<u32>(stub));
         return false;
     }
@@ -400,13 +400,13 @@ bool InstallChainedTrampoline(
             FlushPowerPCCache(target, 16);
 
             outRecord.active = true;
-            LogInfo("Trampoline encadenado instalado sobre detour previo en 0x%08X -> prev=0x%08X.",
+            LogInfo("[HOOK] Chained to the hook already at 0x%08X -> 0x%08X.",
                     reinterpret_cast<u32>(target), static_cast<unsigned>(prevDest));
             return true;
         }
 
         if ((target[0] & 0xFC000000u) == 0x48000000u) {
-            LogError("Trampoline abortado en 0x%08X: hook ajeno de 4 bytes; no se encadena (fail-closed).",
+            LogError("[HOOK] 0x%08X has a foreign 4-byte hook; skipped.",
                      reinterpret_cast<u32>(target));
             return false;
         }
@@ -415,12 +415,12 @@ bool InstallChainedTrampoline(
         for (int i = 0; i < 4; ++i) {
             u32 insn = target[i];
             if (insn == 0 || insn == 0xFFFFFFFFu) {
-                LogError("Trampoline abortado en 0x%08X: opcode inválido (%08X).",
+                LogError("[HOOK] 0x%08X: invalid code (%08X).",
                          reinterpret_cast<u32>(target), static_cast<unsigned>(insn));
                 return false;
             }
             if (insn == 0x4E800420u || insn == 0x4E800020u) {
-                LogError("Trampoline abortado en 0x%08X: retorno/bctr en prólogo (%08X).",
+                LogError("[HOOK] 0x%08X: return in the prologue (%08X).",
                          reinterpret_cast<u32>(target), static_cast<unsigned>(insn));
                 return false;
             }
@@ -442,7 +442,7 @@ bool InstallChainedTrampoline(
                     const bool lk = (insn & 1u) != 0;
                     const u32 targetBase = reinterpret_cast<u32>(target);
                     if ((bo & 4u) == 0u || (absDest >= targetBase && absDest < targetBase + 16u)) {
-                        LogError("Trampoline abortado en 0x%08X: bc incompatible en prologo (%08X -> 0x%08X).",
+                        LogError("[HOOK] 0x%08X: conditional branch in the prologue (%08X -> 0x%08X).",
                                  targetBase, static_cast<unsigned>(insn), absDest);
                         return false;
                     }
@@ -463,7 +463,7 @@ bool InstallChainedTrampoline(
                     const u32 absDest = reinterpret_cast<u32>(&target[i]) + rel;
                     const u32 targetBase = reinterpret_cast<u32>(target);
                     if (absDest >= targetBase && absDest < targetBase + 16u) {
-                        LogError("Trampoline abortado en 0x%08X: rama interna en prologo (%08X -> 0x%08X).",
+                        LogError("[HOOK] 0x%08X: branch in the prologue (%08X -> 0x%08X).",
                                  targetBase, static_cast<unsigned>(insn), absDest);
                         return false;
                     }
@@ -499,7 +499,7 @@ bool InstallChainedTrampoline(
         outRecord.active = true;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("Excepción controlada al instalar trampoline en 0x%08X: 0x%08X",
+        LogError("[HOOK] Exception at 0x%08X: 0x%08X",
                  reinterpret_cast<u32>(target), static_cast<unsigned>(GetExceptionCode()));
         return false;
     }

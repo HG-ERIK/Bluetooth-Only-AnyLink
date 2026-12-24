@@ -219,7 +219,7 @@ bool AudioCapture::Initialize() {
             Sleep(5);
         }
         if (InterlockedCompareExchange(&g_audio.inCallback, 0, 0) != 0) {
-            LogError("[AUDIO] MEC ocupado; inicializacion pospuesta sin tocar el estado activo.");
+            LogError("[AUDIO] Capture busy; start postponed.");
             return false;
         }
         const LONG curConfigured = InterlockedCompareExchange(&g_audio.volumeConfigured, 0, 0);
@@ -235,13 +235,10 @@ bool AudioCapture::Initialize() {
         g_audio.pMecUnregister = ResolveModuleExport("xboxkrnl.exe", ORD_XAUDIO_MEC_UNREGISTER);
         g_audio.pMecCapture    = ResolveModuleExport("xboxkrnl.exe", ORD_XAUDIO_MEC_CAPTURE);
 
-        LogInfo("[AUDIO] MEC xboxkrnl: Reg(800)=0x%08X Unreg(801)=0x%08X Cap(802)=0x%08X",
-                reinterpret_cast<unsigned>(g_audio.pMecRegister),
-                reinterpret_cast<unsigned>(g_audio.pMecUnregister),
-                reinterpret_cast<unsigned>(g_audio.pMecCapture));
+        
 
         if (!g_audio.pMecRegister || !g_audio.pMecCapture) {
-            LogError("[AUDIO] No se pudieron resolver los exports MEC (800/802); captura deshabilitada.");
+            LogError("[AUDIO] Capture functions not found; sound is disabled.");
             return false;
         }
 
@@ -253,18 +250,18 @@ bool AudioCapture::Initialize() {
         FnMecRegister fnReg = reinterpret_cast<FnMecRegister>(g_audio.pMecRegister);
         const LONG st = fnReg(&desc, &g_audio.mecHandle);
         if (st < 0 || g_audio.mecHandle == NULL) {
-            LogError("[AUDIO] XAudioRegisterRenderDriverMECClient fallo (st=0x%08X).", static_cast<unsigned>(st));
+            LogError("[AUDIO] XAudioRegisterRenderDriverMECClient failed (0x%08X).", static_cast<unsigned>(st));
             g_audio.mecHandle = NULL;
             return false;
         }
 
         InterlockedExchange(&g_audio.mecActive, 1);
         InterlockedExchange(&g_audio.capturing, 1);
-        LogInfo("[AUDIO] Cliente MEC registrado (handle=0x%08X). Captura 6ch planar @48kHz -> estéreo PCM.",
+        LogInfo("[AUDIO] Capture registered (handle=0x%08X).",
                 reinterpret_cast<unsigned>(g_audio.mecHandle));
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("[AUDIO] Excepcion al inicializar captura MEC: 0x%08X",
+        LogError("[AUDIO] Exception while starting capture: 0x%08X",
                  static_cast<unsigned>(GetExceptionCode()));
         return false;
     }
@@ -286,7 +283,7 @@ void AudioCapture::Shutdown() {
                 InterlockedExchange(&g_audio.mecActive, 1);
             }
             InterlockedExchange(&g_audio.shutdownDone, 0);
-            LogError("[AUDIO] Callback MEC aun activo; shutdown pospuesto sin liberar recursos.");
+            LogError("[AUDIO] Capture callback still running; shutdown postponed.");
             return;
         }
         PVOID hClient = g_audio.mecHandle;
@@ -294,7 +291,7 @@ void AudioCapture::Shutdown() {
         if (wasActive != 0 && hClient != NULL && g_audio.pMecUnregister != NULL) {
             FnMecUnregister fnUnreg = reinterpret_cast<FnMecUnregister>(g_audio.pMecUnregister);
             fnUnreg(hClient);
-            LogInfo("[AUDIO] Cliente MEC desregistrado.");
+            
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }

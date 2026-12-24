@@ -137,7 +137,7 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
             secOff += slen;
         }
         if (!parseOk || subCount == 0) {
-            LogError("[BT-FW][RTL] RTBTCore v2 invalido o sin subsecciones eco=%u en %s.",
+            LogError("[BT-FW][RTL] RTBTCore v2 invalid or without sections, eco=%u in %s.",
                      static_cast<unsigned>(wantEco), fwName);
             return false;
         }
@@ -164,7 +164,7 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
         const u32 totalFrags = (totalPayload + 251u) / 252u;
         LogInfo("[BT-FW][RTL] RTBTCore %s (eco=%u subs=%d fw=%u B) + %s (%u B) -> %u frags...",
                 fwName, static_cast<unsigned>(wantEco), subCount, static_cast<unsigned>(fwTotal),
-                (cfgName && cfgName[0]) ? cfgName : "(sin config)",
+                (cfgName && cfgName[0]) ? cfgName : "(no config)",
                 static_cast<unsigned>(cfgSize), static_cast<unsigned>(totalFrags));
         u16 j = 0u;
         for (u32 pos = 0u; pos < totalPayload && ok; ) {
@@ -206,7 +206,7 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
             memcpy(params + 1, chunk, n);
             if (!SendWait(ctx, HCI_OP_RTL_DOWNLOAD, params, static_cast<u8>(n + 1u),
                           evt, sizeof(evt), &evtLen, 3000u)) {
-                LogError("[BT-FW][RTL] Fallo en fragmento RTBTCore en %s.", fwName);
+                LogError("[BT-FW][RTL] RTBTCore fragment failed in %s.", fwName);
                 ok = false; break;
             }
             pos += static_cast<u32>(n);
@@ -217,7 +217,7 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
         const u16 targetChipId = static_cast<u16>(romVer + 1u);
         const u16 numPatches = BtChipset_Le16(&hdr[12]);
         if (numPatches == 0u || numPatches > 32u) {
-            LogError("[BT-FW][RTL] EPATCH numPatches invalido (%u) en %s.",
+            LogError("[BT-FW][RTL] EPATCH: bad patch count (%u) in %s.",
                      static_cast<unsigned>(numPatches), fwName);
             return false;
         }
@@ -229,14 +229,14 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
             if (BtChipset_Le16(&tbl[p * 2]) == targetChipId) { chosen = p; break; }
         }
         if (chosen < 0) {
-            LogError("[BT-FW][RTL] EPATCH sin bloque para chip id=%u en %s.",
+            LogError("[BT-FW][RTL] EPATCH: no block for chip id=%u in %s.",
                      static_cast<unsigned>(targetChipId), fwName);
             return false;
         }
         const u32 patchLen = BtChipset_Le16(&tbl[numPatches * 2 + chosen * 2]);
         const u32 patchOff = BtChipset_Le32(&tbl[numPatches * 4 + chosen * 4]);
         if (patchLen < 4u || patchOff >= fw->size || patchLen > fw->size - patchOff) {
-            LogError("[BT-FW][RTL] EPATCH bloque invalido off=%u len=%u en %s.",
+            LogError("[BT-FW][RTL] EPATCH: bad block off=%u len=%u in %s.",
                      static_cast<unsigned>(patchOff), static_cast<unsigned>(patchLen), fwName);
             return false;
         }
@@ -245,7 +245,7 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
         LogInfo("[BT-FW][RTL] EPATCH %s (rom=%u id=%u off=%u len=%u) + %s (%u B) -> %u frags...",
                 fwName, static_cast<unsigned>(romVer), static_cast<unsigned>(targetChipId),
                 static_cast<unsigned>(patchOff), static_cast<unsigned>(patchLen),
-                (cfgName && cfgName[0]) ? cfgName : "(sin config)",
+                (cfgName && cfgName[0]) ? cfgName : "(no config)",
                 static_cast<unsigned>(cfgSize), static_cast<unsigned>(totalFrags));
         u16 j = 0u;
         for (u32 pos = 0u; pos < totalPayload && ok; ) {
@@ -282,7 +282,7 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
             memcpy(params + 1, chunk, n);
             if (!SendWait(ctx, HCI_OP_RTL_DOWNLOAD, params, static_cast<u8>(n + 1u),
                           evt, sizeof(evt), &evtLen, 3000u)) {
-                LogError("[BT-FW][RTL] Fallo en fragmento EPATCH en %s.", fwName);
+                LogError("[BT-FW][RTL] EPATCH fragment failed in %s.", fwName);
                 ok = false; break;
             }
             pos += static_cast<u32>(n);
@@ -290,9 +290,9 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
     } else {
         const u32 totalPayload = fw->size + cfgSize;
         const u32 totalFrags = (totalPayload + 251u) / 252u;
-        LogInfo("[BT-FW][RTL] Binario plano %s (%u B) + %s (%u B) -> %u frags...",
+        LogInfo("[BT-FW][RTL] Plain file %s (%u B) + %s (%u B) -> %u frags...",
                 fwName, static_cast<unsigned>(fw->size),
-                (cfgName && cfgName[0]) ? cfgName : "(sin config)",
+                (cfgName && cfgName[0]) ? cfgName : "(no config)",
                 static_cast<unsigned>(cfgSize), static_cast<unsigned>(totalFrags));
         u16 j = 0u;
         for (u32 pos = 0u; pos < totalPayload && ok; ) {
@@ -326,7 +326,7 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
             memcpy(params + 1, chunk, n);
             if (!SendWait(ctx, HCI_OP_RTL_DOWNLOAD, params, static_cast<u8>(n + 1u),
                           evt, sizeof(evt), &evtLen, 3000u)) {
-                LogError("[BT-FW][RTL] Fallo en fragmento de %s.", fwName);
+                LogError("[BT-FW][RTL] Fragment failed in %s.", fwName);
                 ok = false; break;
             }
             pos += static_cast<u32>(n);
@@ -370,17 +370,17 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
             _snprintf(ctx->reason, sizeof(ctx->reason) - 1u,
                       "Realtek RTL8761BU post-FW ya activo (lmpSub=0xD922 hciRev=0xDFC6)");
             ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
-            LogInfo("[BT-FW][RTL] %s; se reutiliza estado post-FW.", ctx->reason);
+            LogInfo("[BT-FW][RTL] %s; keeping the loaded firmware.", ctx->reason);
             return true;
         }
         ctx->firmwareState = BTC_FW_NOT_NEEDED;
         ctx->firmwareRequired = false;
         _snprintf(ctx->reason, sizeof(ctx->reason) - 1u,
-                  "Realtek lmpSub=0x%04X hciRev=0x%04X sin mapeo de firmware",
+                  "Realtek lmpSub=0x%04X hciRev=0x%04X has no known firmware",
                   static_cast<unsigned>(ctx->lmpSubversion),
                   static_cast<unsigned>(ctx->hciRevision));
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
-        LogInfo("[BT-FW][RTL] %s; se continua con ROM/HCI generico.", ctx->reason);
+        LogInfo("[BT-FW][RTL] %s; continuing with the ROM firmware.", ctx->reason);
         return true;
     }
 
@@ -420,7 +420,7 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
     if (found && foundName) {
         chosen = foundName;
         if (strcmp(chosen, primary) != 0) {
-            LogInfo("[BT-FW][RTL] %s no esta en el pack; usando alternativa %s.", primary, chosen);
+            LogInfo("[BT-FW][RTL] %s is missing; using %s.", primary, chosen);
         }
     }
     _snprintf(ctx->firmwareFile, sizeof(ctx->firmwareFile) - 1u, "%s", chosen);
@@ -428,7 +428,7 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
     if (!found) {
         ctx->firmwareState = BTC_FW_MISSING;
         _snprintf(ctx->reason, sizeof(ctx->reason) - 1u,
-                  "Firmware no encontrado en %s (%s)", FwStore_GetRootsLabel(), chosen);
+                  "Firmware not found in %s (%s)", FwStore_GetRootsLabel(), chosen);
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         LogError("[BT-FW][RTL] %s", ctx->reason);
         return false;
@@ -440,7 +440,7 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
     FwFile fw;
     if (!FwStore_Open(fwPath, &fw)) {
         ctx->firmwareState = BTC_FW_FAILED;
-        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "No se pudo abrir %s", fwPath);
+        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Could not open %s", fwPath);
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         return false;
     }
@@ -487,7 +487,7 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
     }
     (void)fwDir;
 
-    LogInfo("[BT-FW][RTL] Cargando %s (%u B) para %04X:%04X...",
+    LogInfo("[BT-FW][RTL] Loading %s (%u B) for %04X:%04X...",
             chosen, static_cast<unsigned>(fw.size),
             static_cast<unsigned>(ctx->vendorId), static_cast<unsigned>(ctx->productId));
     const bool ok = DownloadRealtek(ctx, &fw, chosen, &cfg, cfgName);
@@ -495,14 +495,14 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
     FwStore_Close(&fw);
     if (!ok) {
         ctx->firmwareState = BTC_FW_FAILED;
-        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Fallo enviando %s", chosen);
+        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Could not send %s", chosen);
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         return false;
     }
     ctx->firmwareState = BTC_FW_LOADED;
     ctx->firmwareRequired = true;
     ctx->reason[0] = '\0';
-    LogInfo("[BT-FW][RTL] Firmware enviado correctamente (%s).", chosen);
+    LogInfo("[BT-FW][RTL] Firmware sent (%s).", chosen);
     return true;
 }
 
