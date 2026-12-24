@@ -5943,6 +5943,14 @@ static bool RunHciInitializationSequenceInner() {
             LogInfo("[BLE] Sin respuesta a LE_Read_Buffer_Size; BLE no disponible.");
         }
     }
+    if (leSupported) {
+        // Default events plus 0x06 (connection timing request) and 0x0D (extended scan).
+        // The default mask hides 0x06, so the request would never be answered.
+        static const u8 kLeEventMask[8] = { 0x3Fu, 0x10u, 0, 0, 0, 0, 0, 0 };
+        const bool ok = SendHciCommandAndWaitComplete(0x2001u, kLeEventMask, 8, evt, evtLen, 1000) &&
+                        evtLen >= 6u && evt[5] == 0x00u;
+        LogInfo("[BLE] LE_Set_Event_Mask: %s.", ok ? "OK" : "refused");
+    }
     if (!leSupported && g_drv.btStack.IsBleEnabled()) {
         g_drv.btStack.SetBleEnabled(false);
         LogInfo("[BLE] BLE deshabilitado: el adaptador no reporta soporte LE utilizable.");
