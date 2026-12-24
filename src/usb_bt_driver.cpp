@@ -3134,7 +3134,7 @@ static void RecoverHciOnceInner() {
         g_drv.hciInitRetries = 0;
         g_drv.stage = USB_STAGE_HCI_INIT;
         SetAdapterDiagStatus("INIT: recovery: reloading firmware/HCI",
-                             "RecoverHciOnce re-ejecuta BtChipsetOps::load_firmware + post_reset");
+                             "RecoverHciOnce reruns BtChipsetOps::load_firmware + post_reset");
         g_drv.adapterChangedForUi = 1;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogError("[BT-RECOVER] Exception: 0x%08X", GetExceptionCode());
@@ -3201,7 +3201,7 @@ static void ScanCold24GHzInHub(void* hubNode, u32 ctrlIdx, int depth,
         t.depth = depth;
         t.wired = isWired;
         LogInfo("[HID-COLD] %s found (c=%u p=%u d=%d VID=%04X:%04X); it will be reset once.",
-                isWired ? "Mando HID" : "Dongle 2.4GHz", ctrlIdx, port, depth, vid, pid);
+                isWired ? "HID pad" : "Dongle 2.4GHz", ctrlIdx, port, depth, vid, pid);
     }
 }
 
@@ -3999,7 +3999,7 @@ static bool SubmitAclPacketBulkOutInner(const u8* data, u16 len, bool asyncMode)
                 for (DWORD cw = 0; cw < 500u && g_drv.bulkOutPending != 0; cw += 10u) {
                     Sleep(10);
                 }
-                SetDriverLastError(0xC00000B5u, "Timeout Bulk OUT previo (len=%u)", len);
+                SetDriverLastError(0xC00000B5u, "Previous bulk OUT timed out (len=%u)", len);
                 LogError("[BT-ACL-TX] Previous send timed out (len=%u, busy=%ld/%ld).", len, g_drv.bulkOutSlotBusy[0],
                          g_drv.bulkOutSlotBusy[1]);
                 return false;
@@ -4009,7 +4009,7 @@ static bool SubmitAclPacketBulkOutInner(const u8* data, u16 len, bool asyncMode)
         {
             LONG prevSt = InterlockedExchange(&g_drv.bulkOutStatus, 0);
             if (prevSt != 0) {
-                SetDriverLastError(static_cast<u32>(prevSt), "Fallo Bulk OUT previo USBD_STATUS=0x%08X", prevSt);
+                SetDriverLastError(static_cast<u32>(prevSt), "Previous bulk OUT failed USBD_STATUS=0x%08X", prevSt);
                 LogError("[BT-ACL-TX] Previous send failed: 0x%08X (handle=0x%08X).", prevSt, g_drv.bulkOutHandle);
                 return false;
             }
@@ -4078,7 +4078,7 @@ static bool SubmitAclPacketBulkOutInner(const u8* data, u16 len, bool asyncMode)
 
         LONG txSt = InterlockedExchange(&g_drv.bulkOutStatus, 0);
         if (txSt != 0) {
-            SetDriverLastError(static_cast<u32>(txSt), "Fallo Bulk OUT USBD_STATUS=0x%08X", txSt);
+            SetDriverLastError(static_cast<u32>(txSt), "Bulk OUT failed USBD_STATUS=0x%08X", txSt);
             LogError("[BT-ACL-TX] Send failed: 0x%08X (len=%u handle=0x%08X).", txSt, len, g_drv.bulkOutHandle);
             return false;
         }
@@ -4088,7 +4088,7 @@ static bool SubmitAclPacketBulkOutInner(const u8* data, u16 len, bool asyncMode)
         g_drv.bulkOutPending = 0;
         g_drv.bulkOutSlotBusy[0] = 0;
         g_drv.bulkOutSlotBusy[1] = 0;
-        SetDriverLastError(exc, "Excepcion en Bulk OUT: 0x%08X", exc);
+        SetDriverLastError(exc, "Exception in bulk OUT: 0x%08X", exc);
         LogError("[BT-ACL-TX] Exception: 0x%08X.", exc);
         if (InterlockedIncrement(&g_drv.bulkOutFailStreak) >= 3) {
             g_drv.bulkOutFailStreak = 0;
@@ -4535,7 +4535,7 @@ static bool RunHciInitializationSequenceInner() {
                evtLen >= 6 && evt[5] == 0x00u) {
         maskOk = true;
     }
-    LogInfo("[BT] HCI_Set_Event_Mask (0x0C01): %s.", maskOk ? "OK" : "fallback por defecto");
+    LogInfo("[BT] HCI_Set_Event_Mask (0x0C01): %s.", maskOk ? "OK" : "default fallback");
 
     u8 filterClear = 0x00u;
     if (SendHciCommandAndWaitComplete(HCI_OP_SET_EVENT_FILTER, &filterClear, 1, evt, evtLen, 1200) &&

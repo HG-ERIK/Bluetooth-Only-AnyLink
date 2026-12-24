@@ -304,8 +304,8 @@ const char* Hid_BrandName(u8 brand) {
         case HID_BRAND_BROOK:     return "ShanWan/Brook";
         case HID_BRAND_LOGITECH:  return "Logitech";
         case HID_BRAND_VALVE:     return "Valve";
-        case HID_BRAND_GENERIC:   return "Generico";
-        default:                  return "Desconocido";
+        case HID_BRAND_GENERIC:   return "Generic";
+        default:                  return "Unknown";
     }
 }
 
@@ -316,8 +316,8 @@ const char* Hid_ModelName(u8 model) {
         case HID_MODEL_PS5_DUALSENSE:    return "DualSense";
         case HID_MODEL_PS_CLASSIC:       return "PlayStation Classic";
         case HID_MODEL_XBOX360_WIRED:    return "Xbox 360 cable";
-        case HID_MODEL_XBOX360_WIRELESS: return "Xbox 360 inalambrico";
-        case HID_MODEL_XBOX_CLASSIC:     return "Xbox Clasica";
+        case HID_MODEL_XBOX360_WIRELESS: return "Xbox 360 wireless";
+        case HID_MODEL_XBOX_CLASSIC:     return "Original Xbox";
         case HID_MODEL_XBOX_ONE:         return "Xbox One";
         case HID_MODEL_XBOX_SERIES:      return "Xbox Series";
         case HID_MODEL_SWITCH_PRO:       return "Switch Pro";
@@ -331,7 +331,7 @@ const char* Hid_ModelName(u8 model) {
         case HID_MODEL_ANDROID:          return "Android HID";
         case HID_MODEL_STEAM_CONTROLLER: return "Steam Controller";
         case HID_MODEL_GENERIC:          return "Generic HID";
-        default:                         return "Desconocido";
+        default:                         return "Unknown";
     }
 }
 
@@ -343,7 +343,7 @@ const char* Hid_ProtocolName(u8 protocol) {
         case HID_PROTO_SWITCH:     return "Switch HID";
         case HID_PROTO_DIRECTINPUT:return "DirectInput";
         case HID_PROTO_ANDROID:    return "Android HID";
-        case HID_PROTO_XINPUT:     return "XInput nativo";
+        case HID_PROTO_XINPUT:     return "Native XInput";
         case HID_PROTO_GIP:        return "Xbox GIP";
         default:                   return "Generic HID";
     }
@@ -1823,12 +1823,12 @@ bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len, Hid
 
 const char* Hid_KindName(u8 kind) {
     switch (kind) {
-        case HID_KIND_GAMEPAD:  return "Mando";
-        case HID_KIND_KEYBOARD: return "Teclado";
-        case HID_KIND_MOUSE:    return "Raton";
-        case HID_KIND_MULTI:    return "HID compuesto";
+        case HID_KIND_GAMEPAD:  return "Gamepad";
+        case HID_KIND_KEYBOARD: return "Keyboard";
+        case HID_KIND_MOUSE:    return "Mouse";
+        case HID_KIND_MULTI:    return "Composite HID";
         case HID_KIND_OTHER:    return "HID";
-        default:                return "Desconocido";
+        default:                return "Unknown";
     }
 }
 

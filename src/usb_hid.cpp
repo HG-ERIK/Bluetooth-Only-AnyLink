@@ -747,7 +747,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
     }
     const u16 total = ReadLe16(&s.cfgBuf[2]);
     if (total < 9u) {
-        SetError(s, "wTotalLength invalido");
+        SetError(s, "Invalid wTotalLength");
         return false;
     }
     const u16 want = (total < sizeof(s.cfgBuf)) ? total : static_cast<u16>(sizeof(s.cfgBuf));
@@ -1086,7 +1086,7 @@ static void AdvanceClose(HidUsbSlot& s) {
     const int xferDecision = HidClosePolicy::EvaluateTransferWait(anyTransferBusy, totalElapsed, 2500u);
     if (xferDecision == HID_CLOSE_WAIT) return;
     if (xferDecision == HID_CLOSE_QUARANTINE) {
-        QuarantineSlotOnStuckClose(s, "transferencias activas");
+        QuarantineSlotOnStuckClose(s, "active transfers");
         return;
     }
 
@@ -1113,7 +1113,7 @@ static void AdvanceClose(HidUsbSlot& s) {
         const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(s.closeDone != 0, stepElapsed, 1500u);
         if (epDec == HID_CLOSE_WAIT) return;
         if (epDec == HID_CLOSE_QUARANTINE) {
-            QuarantineSlotOnStuckClose(s, "cierre epIn");
+            QuarantineSlotOnStuckClose(s, "closing epIn");
             return;
         }
         s.epIn = 0;
@@ -1134,7 +1134,7 @@ static void AdvanceClose(HidUsbSlot& s) {
         const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(s.closeDone != 0, stepElapsed, 1500u);
         if (epDec == HID_CLOSE_WAIT) return;
         if (epDec == HID_CLOSE_QUARANTINE) {
-            QuarantineSlotOnStuckClose(s, "cierre epOut");
+            QuarantineSlotOnStuckClose(s, "closing epOut");
             return;
         }
         s.epOut = 0;
@@ -1155,7 +1155,7 @@ static void AdvanceClose(HidUsbSlot& s) {
         const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(s.closeDone != 0, stepElapsed, 1500u);
         if (epDec == HID_CLOSE_WAIT) return;
         if (epDec == HID_CLOSE_QUARANTINE) {
-            QuarantineSlotOnStuckClose(s, "cierre ep0");
+            QuarantineSlotOnStuckClose(s, "closing ep0");
             return;
         }
         void* dev = s.device;
