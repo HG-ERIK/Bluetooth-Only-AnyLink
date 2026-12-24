@@ -102,6 +102,10 @@ extern "C" {
     VOID __cdecl XapiThreadStartup(VOID (__cdecl *StartRoutine)(VOID*), VOID* StartContext);
     DWORD __stdcall ExCreateThread(PHANDLE pHandle, DWORD dwStackSize, LPDWORD lpThreadId, PVOID apiThreadStartup,
                                    LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlagsMod);
+    struct KernelEvent { u32 header[4]; };
+    void KeInitializeEvent(KernelEvent* event, int type, int signaled);
+    LONG KeSetEvent(KernelEvent* event, LONG boost, int wait);
+    LONG KeWaitForSingleObject(void* object, int reason, int mode, int alertable, LARGE_INTEGER* timeout);
 }
 
 #pragma pack(push, 1)
@@ -412,7 +416,6 @@ struct DriverGlobalState {
     DWORD              lastRecoverTick;
     volatile LONG      connectRequested;
     volatile LONG      disconnectRequested;
-    volatile LONG      disconnectPadsRequested;
     volatile LONG      disconnectMacRequested;
     char               pendingDisconnectMac[18];
     BtDiscoveredDevice pendingConnectTarget;
@@ -696,6 +699,19 @@ static int FindOrAddDiscovered(BtDiscoveredDevice* list, int& count, int maxCoun
     return idx;
 }
 
+// Set when the worker has something to do, so that it need not poll
+static KernelEvent g_work;
+
+static void WakeWorker() {
+    KeSetEvent(&g_work, 1, 0);
+}
+
+static void WaitForWork(DWORD ms) {
+    LARGE_INTEGER t;
+    t.QuadPart = -10000LL * ms;
+    KeWaitForSingleObject(&g_work, 0, 0, 0, &t);
+}
+
 static void PushHciEventFromDpc(const u8* data, u16 len) {
     if (!data || len < 2 || len > kHciEvtMaxBytes) return;
     LONG prod = g_drv.evtProd;
@@ -710,6 +726,7 @@ static void PushHciEventFromDpc(const u8* data, u16 len) {
     g_drv.evtRing[slotIdx].len = len;
     __lwsync();
     InterlockedIncrement(&g_drv.evtProd);
+    WakeWorker();
 }
 
 static bool PopHciEvent(u8* outData, u16& outLen, u16 cap) {
@@ -754,6 +771,7 @@ static bool PushAclFromDpc(const u8* data, u16 len) {
     g_drv.aclRing[slotIdx].len = len;
     __lwsync();
     InterlockedIncrement(&g_drv.aclProd);
+    WakeWorker();
     return true;
 }
 
@@ -3940,6 +3958,7 @@ static bool EnqueueAcl(const u8* data, u16 len, bool audio) {
         __lwsync();
         g_hidTxHead = h + 1;
     }
+    WakeWorker();
     return true;
 }
 
@@ -5341,44 +5360,22 @@ void UsbBtDriver::WorkerThreadLoop() {
                 }
             }
 
-            if (InterlockedExchange(&g_drv.disconnectPadsRequested, 0) != 0) {
-                const u32 n = BtHid_DisconnectAll();
-                BleHogp_RequestDisconnect();
-            }
-            if (InterlockedExchange(&g_drv.disconnectMacRequested, 0) != 0) {
-                char mac[18];
-                memcpy(mac, g_drv.pendingDisconnectMac, sizeof(mac));
-                mac[17] = '\0';
-                const u32 n = BtHid_DisconnectMac(mac);
-                    DisconnectBlePad(mac);
-            }
-
             {
-                static bool pauseLogged = false;
                 const DWORD pauseUntil = static_cast<DWORD>(g_btTitlePauseUntil);
                 const LONG stageNow = g_drv.stage;
                 const bool reinitStage =
                     (stageNow == USB_STAGE_NONE || stageNow == USB_STAGE_HCI_INIT || stageNow == USB_STAGE_ERROR);
                 if (pauseUntil != 0u && reinitStage) {
                     if (static_cast<LONG>(AnyLink_NowMs() - pauseUntil) < 0) {
-                        if (!pauseLogged) {
-                            pauseLogged = true;
-                        }
                         Sleep(50);
                         continue;
                     }
                     g_btTitlePauseUntil = 0;
-                    if (pauseLogged) {
-                        pauseLogged = false;
-                    }
                     if (g_drv.stage == USB_STAGE_ERROR) {
                         g_drv.stage = USB_STAGE_NONE;
                     }
                 } else if (pauseUntil != 0u) {
                     g_btTitlePauseUntil = 0;
-                    if (pauseLogged) {
-                        pauseLogged = false;
-                    }
                 }
             }
 
@@ -5625,10 +5622,6 @@ void UsbBtDriver::WorkerThreadLoop() {
                     g_drv.btStack.CancelOrDisconnect();
                 }
 
-                if (InterlockedExchange(&g_drv.disconnectPadsRequested, 0) != 0) {
-                    BtHid_DisconnectAll();
-                    BleHogp_RequestDisconnect();
-                }
                 if (InterlockedExchange(&g_drv.disconnectMacRequested, 0) != 0) {
                     char mac[18];
                     memcpy(mac, g_drv.pendingDisconnectMac, sizeof(mac));
@@ -5656,11 +5649,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                     if (defFlag != wasDef) {
                         g_drv.scanDeferred = defFlag ? 1 : 0;
                     }
-                    if (scanAct == BT_SCAN_ACTION_DEFER) {
-                        if (!(BtScanPolicy::ShouldDeferInquiry(streamAct, audioBusy))) {
-                        }
-                    } else if (scanAct == BT_SCAN_ACTION_REQUEUE) {
-                    } else if (scanAct == BT_SCAN_ACTION_RUN) {
+                    if (scanAct == BT_SCAN_ACTION_RUN) {
                         if (InterlockedCompareExchange(&g_drv.scanning, 1, 0) == 0) {
                             g_drv.scanDeferred = 0;
                             g_drv.scanRequested = 0;
@@ -5995,7 +5984,10 @@ void UsbBtDriver::WorkerThreadLoop() {
                     }
                     continue;
                 } else {
-                    g_drv.btStack.Tick(25u);
+                    const DWORD nowMs = AnyLink_NowMs();
+                    const DWORD dtMs = nowMs - g_drv.lastA2dpTickMs;
+                    g_drv.lastA2dpTickMs = nowMs;
+                    g_drv.btStack.Tick(dtMs > 100u ? 100u : dtMs);
                     g_drv.sbcConfiguredForStream = false;
                     g_drv.a2dpInTitlePause = false;
                     g_drv.audioExitPauseUntilMs = 0;
@@ -6066,15 +6058,14 @@ void UsbBtDriver::WorkerThreadLoop() {
                 }
                 g_drv.connectRequested = 0;
                 g_drv.disconnectRequested = 0;
-    g_drv.disconnectMacRequested = 0;
+                g_drv.disconnectMacRequested = 0;
             }
 
             const bool aclBusy =
                 (g_drv.bulkOutPending != 0) ||
                 (g_hidTxHead != g_hidTxTail) || (g_audioTxHead != g_audioTxTail);
-            const bool hidActive = (BtHid_GetDeviceCount() > 0u) || BleHogp_IsPadReady();
             PumpAclTx();
-            Sleep(g_drv.btStack.IsStreamActive() ? 2 : (aclBusy ? 2 : (hidActive ? 4 : 25)));
+            WaitForWork(g_drv.btStack.IsStreamActive() || aclBusy ? 2 : BtHid_GetDeviceCount() > 0u ? 4 : 25);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogError("[BT] Exception in the worker: 0x%08X", GetExceptionCode());
@@ -6118,6 +6109,7 @@ bool UsbBtDriver::Initialize() {
         g_drv.btStack.SetAudioQuality(g_preInitAudioQuality);
         g_drv.audioCapture = m_audioCapture;
         InitializeCriticalSection(&g_drv.lock);
+        KeInitializeEvent(&g_work, 1, 0);
         g_drv.lockInit = true;
         InitializeCriticalSection(&g_drv.aclTxLock);
         g_drv.aclTxLockInit = true;
