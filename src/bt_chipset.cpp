@@ -1,4 +1,4 @@
-﻿#include "bt_chipset.h"
+#include "bt_chipset.h"
 #include "logger.h"
 
 #include <stdio.h>
@@ -11,12 +11,6 @@ u16 BtChipset_Le16(const u8* p) {
 u32 BtChipset_Le32(const u8* p) {
     return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) |
            (static_cast<u32>(p[2]) << 16) | (static_cast<u32>(p[3]) << 24);
-}
-
-u8 BtChipset_EventStatus(const u8* evt, u16 len) {
-    if (!evt || len < 6u) return 0xFFu;
-    if (evt[0] != 0x0Eu) return 0xFFu;
-    return evt[5];
 }
 
 bool BtChipset_SendHciWait(BtChipsetContext* ctx, u16 opcode, const u8* params, u8 plen,
@@ -70,16 +64,6 @@ bool BtChipset_VerifyPostReset(BtChipsetContext* ctx) {
     return true;
 }
 
-const BtChipsetOps* BtChipset_ByFamilyId(u8 familyId) {
-    switch (familyId) {
-        case BTCHIP_REALTEK:  return &kBtChipsetRealtek;
-        case BTCHIP_BROADCOM: return &kBtChipsetBroadcom;
-        case BTCHIP_INTEL:    return &kBtChipsetIntel;
-        case BTCHIP_MEDIATEK: return &kBtChipsetMediatek;
-        default:              return &kBtChipsetGenericQuirks;
-    }
-}
-
 static bool NameIs(const char* a, const char* b) {
     if (!a || !b) return false;
     while (*a && *b) {
@@ -94,17 +78,11 @@ static bool NameIs(const char* a, const char* b) {
 const BtChipsetOps* BtChipset_Select(const BtChipsetContext* ctx, const char* familyOverride) {
     if (familyOverride && familyOverride[0] != '\0') {
         if (NameIs(familyOverride, "realtek") || NameIs(familyOverride, "btrtl")) return &kBtChipsetRealtek;
-        if (NameIs(familyOverride, "broadcom") || NameIs(familyOverride, "btbcm")) return &kBtChipsetBroadcom;
-        if (NameIs(familyOverride, "intel") || NameIs(familyOverride, "btintel")) return &kBtChipsetIntel;
-        if (NameIs(familyOverride, "mediatek") || NameIs(familyOverride, "btmtk") || NameIs(familyOverride, "mtk")) return &kBtChipsetMediatek;
         if (NameIs(familyOverride, "csr") || NameIs(familyOverride, "actions") ||
             NameIs(familyOverride, "barrot") || NameIs(familyOverride, "generic") ||
             NameIs(familyOverride, "generic_quirks")) return &kBtChipsetGenericQuirks;
     }
     if (!ctx) return &kBtChipsetGenericQuirks;
     if (kBtChipsetRealtek.match(ctx)) return &kBtChipsetRealtek;
-    if (kBtChipsetBroadcom.match(ctx)) return &kBtChipsetBroadcom;
-    if (kBtChipsetIntel.match(ctx)) return &kBtChipsetIntel;
-    if (kBtChipsetMediatek.match(ctx)) return &kBtChipsetMediatek;
     return &kBtChipsetGenericQuirks;
 }

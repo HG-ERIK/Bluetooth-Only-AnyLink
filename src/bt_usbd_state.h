@@ -60,16 +60,6 @@ static inline int BtUsbd_ClassifyAddInDpc(bool attached, uint32_t activeNode,
     return BT_ADD_DPC_ENQUEUE;
 }
 
-static inline int BtUsbd_ClassifyAddDevice(bool attached, uint32_t activeNode,
-                                           uint32_t newNode, bool pendingAttach) {
-    if (newNode == 0u) return BT_ADD_INVALID;
-    if (!attached || activeNode == 0u) {
-        return pendingAttach ? BT_ADD_DEFER_REPLACE : BT_ADD_ACCEPT;
-    }
-    if (activeNode == newNode && !pendingAttach) return BT_ADD_IGNORE_DUPLICATE;
-    return BT_ADD_DEFER_REPLACE;
-}
-
 // Modelo puro minimo de identidad para pruebas de re-enumeracion:
 // AddDevice valido incrementa attachGen y cambia activeNode; RemoveDevice
 // obsoleto (otro nodo u otra generacion) no altera attached ni activeNode.

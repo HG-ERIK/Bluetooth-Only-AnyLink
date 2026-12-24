@@ -1,5 +1,4 @@
 #include "ble_link.h"
-#include "config_store.h"
 #include "logger.h"
 
 #include <stdio.h>
@@ -89,7 +88,7 @@ void BleLink_StartScan() {
     }
     g_scanning = true;
     BleLink_Reset();
-    if (!g_loggedScanStartOnce || Config_GetDiagVerbose()) {
+    if (!g_loggedScanStartOnce) {
         g_loggedScanStartOnce = true;
         LogInfo("[BLE] Escaneo LE legacy activado.");
     }
@@ -110,7 +109,7 @@ void BleLink_StopScan() {
         else g_sendHciCmd(HCI_OP_LE_SET_SCAN_ENABLE, enable, sizeof(enable));
     }
     g_scanning = false;
-    if (!g_loggedScanStopOnce || Config_GetDiagVerbose()) {
+    if (!g_loggedScanStopOnce) {
         g_loggedScanStopOnce = true;
         LogInfo("[BLE] Escaneo LE detenido.");
     }

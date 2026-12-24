@@ -1,12 +1,10 @@
-﻿#include "dongle_ini.h"
+#include "dongle_ini.h"
 #include "firmware_store.h"
 #include "logger.h"
 #include "bt_chipset_db.h"
 
 #include <stdio.h>
-#ifdef _XBOX
 #include <xtl.h>
-#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -223,11 +221,3 @@ bool DongleIni_FindCached(u16 vid, u16 pid, DongleIniProfile* out) {
     return false;
 }
 
-int DongleIni_Count() {
-    return g_profileCount;
-}
-
-const DongleIniProfile* DongleIni_GetCached(int index) {
-    if (index < 0 || index >= g_profileCount) return NULL;
-    return &g_profiles[index];
-}

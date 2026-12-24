@@ -75,27 +75,7 @@ const BtAdapterProfile kKnownAdapters[] = {
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8852cu_fw.bin" },
 
-    // Broadcom BT 4.0
-    { 0x0A5C, 0x21E8, CHIPSET_BROADCOM, "Broadcom BCM20702A0 BT 4.0",
-      BT_QUIRK_NEEDS_FIRMWARE_UPLOAD,
-      "BCM20702A1-0a5c-21e8.hcd" },
-    { 0x0A5C, 0x21E6, CHIPSET_BROADCOM, "Broadcom BCM20702A1 BT 4.0",
-      BT_QUIRK_NEEDS_FIRMWARE_UPLOAD,
-      "BCM20702A1-0a5c-21e6.hcd" },
-    { 0x0A5C, 0x21D7, CHIPSET_BROADCOM, "Broadcom BCM43142A0 BT 4.0",
-      BT_QUIRK_NEEDS_FIRMWARE_UPLOAD,
-      "BCM43142A0-0a5c-21d7.hcd" },
 
-    // Intel BT 5.x (AX200/AX201/9260/9560 integrados y USB)
-    { 0x8087, 0x0A2B, CHIPSET_INTEL, "Intel Wireless Bluetooth 5.1 (AX200/AX201)",
-      BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
-      nullptr },
-    { 0x8087, 0x0026, CHIPSET_INTEL, "Intel Bluetooth 4.0 (7260/7265)",
-      BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
-      nullptr },
-    { 0x8087, 0x0AAA, CHIPSET_INTEL, "Intel Bluetooth 5.2",
-      BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
-      nullptr },
 
     // Barrot BT 5.0/5.3/5.4 basados en ROM (no requieren firmware externo)
     { 0x33FA, 0x0001, CHIPSET_BARROT, "Barrot BR8041/BR8651 BT 5.x",
@@ -133,20 +113,10 @@ BtAdapterProfile ResolveBtAdapterProfile(u16 vendorId, u16 productId) {
         vendorId,
         productId,
         CHIPSET_UNKNOWN_GENERIC,
-        "Adaptador Bluetooth USB-HCI Genérico",
+        "USB Bluetooth adapter",
         BT_QUIRK_NO_SUSPEND,
         nullptr
     };
     return genericProfile;
 }
 
-const char* BtChipsetFamilyToString(BtChipsetFamily family) {
-    switch (family) {
-        case CHIPSET_CSR:      return "CSR";
-        case CHIPSET_REALTEK:  return "Realtek";
-        case CHIPSET_BROADCOM: return "Broadcom";
-        case CHIPSET_INTEL:    return "Intel";
-        case CHIPSET_BARROT:   return "Barrot";
-        default:               return "Genérico HCI";
-    }
-}

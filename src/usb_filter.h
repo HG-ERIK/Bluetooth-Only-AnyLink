@@ -35,6 +35,5 @@ bool UsbFilter_ShouldClaim(
     u8 devClass,
     u8 ifClass, u8 ifSubClass, u8 ifProtocol, u8 ifNumber,
     bool genericMode,
-    bool keyboardMouse,
     bool isNotedAudio,
     bool usbdSecPatchActive);

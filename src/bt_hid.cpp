@@ -1,20 +1,13 @@
 #include "bt_hid.h"
 #include "anylink_time.h"
-#include "remap.h"
 #include "logger.h"
-#include "lang.h"
-#include "kbm_map.h"
 #include "sbc_encoder.h"
 #include "audio_capture.h"
 
 #include <stdio.h>
 #include <string.h>
 
-#ifdef _XBOX
 #include <xtl.h>
-#else
-#include <windows.h>
-#endif
 
 namespace {
 
@@ -445,7 +438,7 @@ static void NotifyConnected(const BtHidSlot& s) {
     }
     wname[i] = L'\0';
     wchar_t msg[160];
-    _snwprintf(msg, 159, LT(LT_HID_CONNECTED), wname);
+    _snwprintf(msg, 159, L"AnyLink 360: HID connected: %s", wname);
     msg[159] = L'\0';
     ShowConsoleNotification(msg);
 }
@@ -458,7 +451,7 @@ static void NotifyDisconnected(const BtHidSlot& s) {
     }
     wname[i] = L'\0';
     wchar_t msg[160];
-    _snwprintf(msg, 159, LT(LT_HID_DISCONNECTED), wname);
+    _snwprintf(msg, 159, L"AnyLink 360: HID disconnected: %s", wname);
     msg[159] = L'\0';
     ShowConsoleNotification(msg);
 }
@@ -1128,13 +1121,9 @@ static void ReadPadSnapshot(const BtHidSlot& s, HidPadState& out) {
     for (int i = 0; i < 4; ++i) {
         const LONG s1 = InterlockedCompareExchange(const_cast<volatile LONG*>(&s.padSeq), 0, 0);
         if ((s1 & 1) != 0) continue;
-#ifdef _XBOX
         __lwsync();
-#endif
         memcpy(&out, &s.pad, sizeof(out));
-#ifdef _XBOX
         __lwsync();
-#endif
         const LONG s2 = InterlockedCompareExchange(const_cast<volatile LONG*>(&s.padSeq), 0, 0);
         if (s1 == s2) return;
     }
@@ -1194,56 +1183,7 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         }
     }
 
-    // Teclado/raton por Bluetooth HID: misma ruta que USB y alimentan el
-    // mapeador kbm. Se admiten descriptores completos y boot protocol.
-    if (s.info.kind == HID_KIND_KEYBOARD || s.info.kind == HID_KIND_MOUSE ||
-        s.info.kind == HID_KIND_MULTI) {
-        bool any = false;
-        if (s.info.kind == HID_KIND_KEYBOARD || s.info.kind == HID_KIND_MULTI) {
-            HidKeyboardState kb;
-            memset(&kb, 0, sizeof(kb));
-            bool ok = Hid_DecodeKeyboard(s.info, rep, repLen, kb);
-            if (!ok && s.info.kind == HID_KIND_KEYBOARD) {
-                // Boot solo si el dispositivo es un teclado (ver usb_hid.cpp).
-                const u8* b = rep;
-                u16 bl = repLen;
-                if (s.info.hasReportIds && bl > 1u) { b++; bl--; }
-                ok = Hid_DecodeKeyboardBoot(b, bl, kb);
-                if (!ok && b != rep) ok = Hid_DecodeKeyboardBoot(rep, repLen, kb);
-            }
-            if (ok && kb.valid) {
-                memcpy(&s.keyboard, &kb, sizeof(kb));
-                Kbm_UpdateKeyboard(kb);
-                any = true;
-            }
-        }
-        if (s.info.kind == HID_KIND_MOUSE || s.info.kind == HID_KIND_MULTI) {
-            HidMouseState ms;
-            memset(&ms, 0, sizeof(ms));
-            bool ok = Hid_DecodeMouse(s.info, rep, repLen, ms);
-            if (!ok && s.info.kind == HID_KIND_MOUSE) {
-                const u8* b = rep;
-                u16 bl = repLen;
-                if (s.info.hasReportIds && bl > 1u) { b++; bl--; }
-                ok = Hid_DecodeMouseBoot(b, bl, ms);
-                if (!ok && b != rep) ok = Hid_DecodeMouseBoot(rep, repLen, ms);
-            }
-            if (ok && ms.valid) {
-                memcpy(&s.mouse, &ms, sizeof(ms));
-                Kbm_UpdateMouse(ms);
-                any = true;
-            }
-        }
-        if (any && s.info.kind != HID_KIND_MULTI) {
-            // En un HID compuesto el mismo paquete puede traer tambien el mando:
-            // se deja seguir la ruta de gamepad (los decodificadores ya ignoran
-            // los reportes que no son de su tipo).
-            InterlockedIncrement(&s.reports);
-            InterlockedExchange(&s.lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
-            return;
-        }
-        if (s.info.kind != HID_KIND_MULTI) return;
-    }
+    if (s.info.kind == HID_KIND_KEYBOARD || s.info.kind == HID_KIND_MOUSE) return;
 
     if (s.info.family == HID_FAMILY_XBOX_BT && rep[0] == 0x02u && repLen >= 2u) {
         HidPadState st;
@@ -1258,13 +1198,9 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         }
         s.prevGuide = gNow;
         InterlockedIncrement(&s.padSeq);
-#ifdef _XBOX
         __lwsync();
-#endif
         memcpy(&s.pad, &st, sizeof(st));
-#ifdef _XBOX
         __lwsync();
-#endif
         InterlockedIncrement(&s.padSeq);
         InterlockedIncrement(&s.reports);
         InterlockedExchange(&s.lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
@@ -1344,7 +1280,6 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
     if (decoded) {
         const u8 knownBatt = Hid_ExtractKnownBattery(s.info.vid, s.info.pid, s.info, rep, repLen);
         if (knownBatt != 0xFFu) st.battery = knownBatt;
-        Remap_Apply(st);
         const u8 guideNow = ((st.buttons & HID_PAD_GUIDE_BIT) != 0u) ? 1u : 0u;
         if (guideNow != 0u && s.prevGuide == 0u) {
             InterlockedExchange(&g_guideLatched, 1);
@@ -1353,13 +1288,9 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         s.prevGuide = guideNow;
 
         InterlockedIncrement(&s.padSeq);
-#ifdef _XBOX
         __lwsync();
-#endif
         memcpy(&s.pad, &st, sizeof(st));
-#ifdef _XBOX
         __lwsync();
-#endif
         InterlockedIncrement(&s.padSeq);
         InterlockedExchange(&s.battery, (knownBatt != 0xFFu) ? knownBatt : st.battery);
         InterlockedIncrement(&s.reports);
@@ -1385,19 +1316,6 @@ void BtHid_BindTransport(const BtHidTransport& tr) {
     g_tr = tr;
 }
 
-void BtHid_SetAudioCapture(AudioCapture* capture) {
-    g_btAudioCapture = capture;
-}
-
-void BtHid_SetDs4AudioEnabled(bool enabled) {
-    InterlockedExchange(&g_btDs4AudioEnabled, enabled ? 1 : 0);
-    if (enabled && !g_btDs4SbcConfigured) {
-        // 32 kHz, 16 bloques, 8 subbandas, dual, Loudness, bitpool 8 (~52 B).
-        g_btDs4Sbc.Configure(32000, 8, false);
-        g_btDs4SbcConfigured = true;
-    }
-}
-
 bool BtHid_HasFreeSlot() {
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         if (InterlockedCompareExchange(&g_slots[i].active, 0, 0) == 0) {
@@ -1419,15 +1337,19 @@ bool BtHid_GetAddrByHandle(u16 aclHandle, u8 outBdAddr[6]) {
     return true;
 }
 
-bool BtHid_IsMacConnected(const char* macStr) {
-    if (!macStr || macStr[0] == '\0') return false;
+int BtHid_SlotByMac(const char* macStr) {
+    if (!macStr || macStr[0] == '\0') return -1;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         if (InterlockedCompareExchange(&g_slots[i].active, 0, 0) != 0 &&
             _stricmp(g_slots[i].macStr, macStr) == 0) {
-            return true;
+            return i;
         }
     }
-    return false;
+    return -1;
+}
+
+bool BtHid_IsMacConnected(const char* macStr) {
+    return BtHid_SlotByMac(macStr) >= 0;
 }
 
 bool BtHid_WantsEncryption(u16 aclHandle) {
@@ -2029,56 +1951,12 @@ bool BtHid_IsSlotReadyWithData(u32 index) {
     return InterlockedCompareExchange(const_cast<volatile LONG*>(&s.reports), 0, 0) > 0;
 }
 
-bool BtHid_GetGamepadState(HidPadState& out) {
-    for (u32 i = 0u; i < static_cast<u32>(BT_HID_MAX_SLOTS); ++i) {
-        if (BtHid_GetSlotGamepadState(i, out)) return true;
-    }
-    memset(&out, 0, sizeof(out));
-    return false;
-}
-
-bool BtHid_GetSlotStatus(u32 index, HidUsbStatus& out) {
-    memset(&out, 0, sizeof(out));
-    if (index >= static_cast<u32>(BT_HID_MAX_SLOTS)) return false;
-    const BtHidSlot& s = g_slots[index];
-    if (InterlockedCompareExchange(const_cast<volatile LONG*>(&s.active), 0, 0) == 0) return false;
-
-    out.attached    = 1u;
-    out.ready       = static_cast<u8>(InterlockedCompareExchange(const_cast<volatile LONG*>(&s.ready), 0, 0) ? 1u : 0u);
-    out.kind        = s.info.kind;
-    out.brand       = s.info.brand;
-    out.model       = s.info.model;
-    out.hidProtocol = s.info.protocol;
-    out.transport   = 2u; // Bluetooth HID
-    out.index       = static_cast<u8>(index);
-    out.vid         = s.info.vid;
-    out.pid         = s.info.pid;
-    out.reports     = static_cast<u32>(InterlockedCompareExchange(const_cast<volatile LONG*>(&s.reports), 0, 0));
-    out.lastReportMs = static_cast<u32>(InterlockedCompareExchange(const_cast<volatile LONG*>(&s.lastReportMs), 0, 0));
-    const LONG b = InterlockedCompareExchange(const_cast<volatile LONG*>(&s.battery), 0, 0);
-    out.battery = (b < 0 || b > 100) ? 0xFFu : static_cast<u8>(b);
-    ReadPadSnapshot(s, out.pad);
-    out.keyboard = s.keyboard;
-    out.mouse = s.mouse;
-    _snprintf(out.name, sizeof(out.name) - 1, "%s", s.displayName);
-    out.name[sizeof(out.name) - 1] = '\0';
-    return true;
-}
-
 u32 BtHid_GetDeviceCount() {
     u32 n = 0u;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         if (InterlockedCompareExchange(&g_slots[i].active, 0, 0) != 0) ++n;
     }
     return n;
-}
-
-u32 BtHid_GetGeneration() {
-    return static_cast<u32>(InterlockedCompareExchange(&g_generation, 0, 0));
-}
-
-bool BtHid_ConsumeGuidePressed() {
-    return InterlockedExchange(&g_guideLatched, 0) != 0;
 }
 
 bool BtHid_ConsumeSlotGuidePressed(u32 index) {

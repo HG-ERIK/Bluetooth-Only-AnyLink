@@ -1,9 +1,7 @@
 #pragma once
 
-#ifdef _XBOX
 #include <xtl.h>
 #include <ppcintrinsics.h>
-#endif
 
 #include "bt_chipset_db.h"
 
@@ -41,7 +39,8 @@ void* ResolveModuleExport(const char* moduleName, u32 ordinal);
 //   no se toca: nos apoyamos en el parche existente.
 // - Si no, se aplica aqui (RGH/JTAG sin parche en NAND).
 // Devuelve true si el parche queda activo.
-bool UsbdSec_EnsurePatch();
+void UsbdSec_EnsurePatch(bool mayPatch);
+bool UsbdSec_IsActive();
 void UsbdSec_RestorePatch();
 
 // XInputCapsPatch (dispew): parches RAM-only del relleno de capabilities XInput
@@ -53,28 +52,13 @@ void XInputCaps_RestorePatch();
 void FlushPowerPCCache(void* address, u32 size);
 
 // Verifica firma/opcodes esperados antes de parchear (si mask != 0, valida (word & mask) == expected).
-bool VerifyOpcodeSignature(const u32* address, u32 expectedOpcode, u32 opcodeMask);
 
 // Registra diagnóstico de la tabla de importaciones XEX2 de un módulo cargado (ej. "hud.xex" -> "xam.xex").
-void LogXex2ModuleImports(
-    const char* targetModuleName,
-    const char* importedModuleName,
-    const u32* probeOrdinals,
-    u32 probeCount
-);
 
 // Parchea de forma reversible las importaciones XEX2 (IAT slot y/o thunks lis/addi/ori/lwz)
 // de targetModuleName hacia importedModuleName@importOrdinal, preservando el puntero previo.
-bool InstallChainedIatHook(
-    const char* targetModuleName,
-    const char* importedModuleName,
-    u32 importOrdinal,
-    void* detourFunction,
-    IatHookRecord& outRecord
-);
 
 // Restaura el slot IAT y/o los 4 opcodes originales del thunk y limpia la caché PowerPC.
-void RestoreChainedIatHook(IatHookRecord& record);
 
 // Detecta si en la dirección ya existe un salto de otro plugin/Stealth Server:
 // thunk absoluto de 16 bytes o rama b/bl de 4 bytes. Encadenar un salto de

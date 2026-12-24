@@ -3,12 +3,7 @@
 
 #include <stdio.h>
 #include <string.h>
-#ifndef _XBOX
-#include <sys/stat.h>
-#include <errno.h>
-#endif
 
-#ifdef _XBOX
 #include <xtl.h>
 
 typedef LONG NTSTATUS;
@@ -63,7 +58,6 @@ extern "C" {
         PVOID FileInformation, ULONG Length, ULONG FileInformationClass);
     LONG __stdcall NtClose(HANDLE Handle);
 }
-#endif
 
 namespace {
 
@@ -122,7 +116,6 @@ bool MapPathToNt(const char* path, char* out, size_t outSize, bool useMmcForIntM
     return false;
 }
 
-#ifdef _XBOX
 u32 NtSizeByReads(HANDLE h) {
     u32 total = 0u;
     u8 tmp[512];
@@ -142,7 +135,6 @@ u32 NtSizeByReads(HANDLE h) {
     }
     return total;
 }
-#endif
 
 static bool EndsWithIgnoreCase(const char* s, const char* suffix) {
     if (!s || !suffix) return false;
@@ -165,7 +157,6 @@ static bool IsRootDuplicate(const char* root, const char* const* seen, int seenC
     return false;
 }
 
-#ifdef _XBOX
 static LONG OpenFileNtStatus(const char* rawPath, bool asDirectory, HANDLE* outHandle) {
     if (outHandle) *outHandle = NULL;
     if (!rawPath || rawPath[0] == '\0') return static_cast<LONG>(0xC000000DL);
@@ -203,7 +194,6 @@ static LONG OpenFileNtStatus(const char* rawPath, bool asDirectory, HANDLE* outH
     }
     return lastSt;
 }
-#endif
 
 } // namespace
 
@@ -213,15 +203,9 @@ const char* FwStore_GetRootsLabel() {
 
 bool FwStore_DirExists(const char* dirPath) {
     if (!dirPath || dirPath[0] == '\0') return false;
-#ifdef _XBOX
     if (OpenFileNtStatus(dirPath, true, NULL) == 0) return true;
     const DWORD attrs = GetFileAttributesA(dirPath);
     return (attrs != static_cast<DWORD>(0xFFFFFFFFu)) && ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0u);
-#else
-    struct _stat st;
-    if (_stat(dirPath, &st) != 0) return false;
-    return (st.st_mode & _S_IFDIR) != 0;
-#endif
 }
 
 bool FwStore_ValidateCandidate(const char* name, const u8* hdr, size_t got, u32 fileSize,
@@ -254,7 +238,6 @@ bool FwStore_ValidateCandidate(const char* name, const u8* hdr, size_t got, u32 
 bool FwStore_Open(const char* rawPath, FwFile* out) {
     if (!rawPath || !out) return false;
     memset(out, 0, sizeof(*out));
-#ifdef _XBOX
     HANDLE h = NULL;
     if (OpenFileNtStatus(rawPath, false, &h) == 0 && h != NULL) {
         u32 sz = 0u;
@@ -281,7 +264,6 @@ bool FwStore_Open(const char* rawPath, FwFile* out) {
         out->size   = sz;
         return true;
     }
-#endif
     FILE* fp = fopen(rawPath, "rb");
     if (!fp) return false;
     fseek(fp, 0, SEEK_END);
@@ -297,11 +279,9 @@ bool FwStore_Open(const char* rawPath, FwFile* out) {
 
 void FwStore_Close(FwFile* f) {
     if (!f || !f->isOpen) return;
-#ifdef _XBOX
     if (f->isNt && f->hNt != NULL) {
         __try { NtClose(reinterpret_cast<HANDLE>(f->hNt)); } __except (EXCEPTION_EXECUTE_HANDLER) { }
     }
-#endif
     if (f->fp) fclose(f->fp);
     memset(f, 0, sizeof(*f));
 }
@@ -312,7 +292,6 @@ size_t FwStore_ReadAt(FwFile* f, u32 offset, u8* dst, size_t len) {
     if (len > static_cast<size_t>(f->size - offset)) {
         len = static_cast<size_t>(f->size - offset);
     }
-#ifdef _XBOX
     if (f->isNt && f->hNt != NULL) {
         size_t got = 0u;
         while (got < len) {
@@ -334,7 +313,6 @@ size_t FwStore_ReadAt(FwFile* f, u32 offset, u8* dst, size_t len) {
         }
         return got;
     }
-#endif
     if (!f->fp) return 0u;
     if (fseek(f->fp, static_cast<long>(offset), SEEK_SET) != 0) return 0u;
     return fread(dst, 1u, len, f->fp);
@@ -382,7 +360,6 @@ static void LogFirmwareSearchDiagnostics(const char* appsDir, const char* const*
                             names[c], static_cast<unsigned>(sz));
                 }
             } else {
-#ifdef _XBOX
                 const LONG st = OpenFileNtStatus(candPath, false, NULL);
                 const bool missing = (st == static_cast<LONG>(0xC0000034L) ||
                                       st == static_cast<LONG>(0xC000003AL) ||
@@ -390,12 +367,6 @@ static void LogFirmwareSearchDiagnostics(const char* appsDir, const char* const*
                 LogInfo("[BT-FW-STORE]     '%s': %s (nt=0x%08X)",
                         names[c], missing ? "NO_EXISTE" : "FALLO_APERTURA",
                         static_cast<unsigned>(st));
-#else
-                struct _stat st;
-                const bool exists = (_stat(candPath, &st) == 0);
-                LogInfo("[BT-FW-STORE]     '%s': %s (errno=%d)",
-                        names[c], exists ? "FALLO_APERTURA" : "NO_EXISTE", errno);
-#endif
             }
         }
     }

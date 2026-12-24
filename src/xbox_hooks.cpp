@@ -2,12 +2,10 @@
 #include "xbox_hook_policy.h"
 #include "config_store.h"
 #include "logger.h"
-#include "compat.h"
 
 #include <stdio.h>
 #include <string.h>
 
-#ifdef _XBOX
 typedef LONG NTSTATUS;
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
 
@@ -77,17 +75,6 @@ static void WriteJump16(u32* address, u32 destination) {
     address[3] = 0x4E800420;                                          // bctr
 }
 
-static void WriteJump16Linked(u32* address, u32 destination) {
-    if (destination & 0x8000) {
-        address[0] = 0x3D600000 + (((destination >> 16) & 0xFFFF) + 1); // lis r11, hi+1
-    } else {
-        address[0] = 0x3D600000 + ((destination >> 16) & 0xFFFF);       // lis r11, hi
-    }
-    address[1] = 0x396B0000 + (destination & 0xFFFF);                 // addi r11, r11, lo
-    address[2] = 0x7D6903A6;                                          // mtctr r11
-    address[3] = 0x4E800421;                                          // bctrl
-}
-
 // 6 instrucciones (24 bytes): preserva r0 en red zone (-0x118(r1), debajo del
 // area de guardado GPR/FPR de __savegprlr) para no pisar r11/r12 ni r26.
 static void WriteFarBranchPreserve(u32* out, u32 dest, bool linked, u32 bo, u32 bi) {
@@ -97,30 +84,6 @@ static void WriteFarBranchPreserve(u32* out, u32 dest, bool linked, u32 bo, u32 
     out[3] = 0x7C0903A6u;                                                // mtctr r0
     out[4] = 0xE801FEE8u;                                                // ld    r0, -0x118(r1)
     out[5] = 0x4C000420u | ((bo & 31u) << 21) | ((bi & 31u) << 16) | (linked ? 1u : 0u); // bcctr BO, BI, LK
-}
-
-// Obtiene el nombre del módulo importado dentro de NameTable usando impTable->ModuleIndex.
-// En XEX2 los nombres están alineados a 4 bytes (null-terminated + padding de ceros).
-static const char* GetImportModuleName(const char* stringTable, DWORD nameTableSize, BYTE moduleIndex) {
-    if (!stringTable || nameTableSize == 0 || !IsMemoryAddressValid(stringTable)) {
-        return NULL;
-    }
-    DWORD offset = 0;
-    for (BYTE idx = 0; idx < moduleIndex; ++idx) {
-        while (offset < nameTableSize && stringTable[offset] != '\0') {
-            ++offset;
-        }
-        while (offset < nameTableSize && stringTable[offset] == '\0') {
-            ++offset;
-        }
-        if (offset >= nameTableSize) {
-            return NULL;
-        }
-    }
-    if (offset >= nameTableSize || !IsMemoryAddressValid(stringTable + offset)) {
-        return NULL;
-    }
-    return stringTable + offset;
 }
 
 static bool DecodePowerPCThunkTarget(const u32* addr, u32& outTarget, u32** outIndirectSlot);
@@ -205,21 +168,15 @@ static bool DecodePowerPCThunkTarget(const u32* addr, u32& outTarget, u32** outI
     }
     return false;
 }
-#endif
 
 bool IsMemoryAddressValid(const void* address) {
-#ifdef _XBOX
     if (!address) {
         return false;
     }
     return MmIsAddressValid(const_cast<void*>(address)) != 0;
-#else
-    return address != NULL;
-#endif
 }
 
 void* ResolveModuleExport(const char* moduleName, u32 ordinal) {
-#ifdef _XBOX
     if (!moduleName) {
         return NULL;
     }
@@ -235,22 +192,14 @@ void* ResolveModuleExport(const char* moduleName, u32 ordinal) {
         return NULL;
     }
     return procAddr;
-#else
-    (void)moduleName;
-    (void)ordinal;
-    return NULL;
-#endif
 }
 
-#ifdef _XBOX
 extern "C" __declspec(naked) void AnyLink_PowerPC_Icbi(void* /*addr*/) {
     __emit(0x7C001FAC); // icbi 0, r3
     __emit(0x4E800020); // blr
 }
-#endif
 
 void FlushPowerPCCache(void* address, u32 size) {
-#ifdef _XBOX
     if (!address || size == 0) {
         return;
     }
@@ -267,10 +216,6 @@ void FlushPowerPCCache(void* address, u32 size) {
     }
     __sync();
     __emit(0x4C00012C); // isync
-#else
-    (void)address;
-    (void)size;
-#endif
 }
 
 // 1 = variante RGH/JTAG: aplica UsbdSecPatch si el kernel no lo trae.
@@ -279,7 +224,6 @@ void FlushPowerPCCache(void* address, u32 size) {
 #define ANYLINK_INCLUDE_USBDSEC 1
 #endif
 
-#ifdef _XBOX
 static u32* g_usbdAuthAddr = NULL;
 static u32  g_usbdAuthOrig[2] = { 0u, 0u };
 static bool g_usbdAuthPatchedByUs = false;
@@ -292,10 +236,14 @@ static bool g_xicapsBailPatchedByUs = false;
 static u32* g_xicapsFlagsAddr = NULL;
 static u32  g_xicapsFlagsOrig = 0u;
 static bool g_xicapsFlagsPatchedByUs = false;
-#endif
 
-bool UsbdSec_EnsurePatch() {
-#ifdef _XBOX
+static volatile LONG g_usbdSecActive = 0;
+
+bool UsbdSec_IsActive() {
+    return g_usbdSecActive != 0;
+}
+
+void UsbdSec_EnsurePatch(bool mayPatch) {
     __try {
         bool authActive = false;
 
@@ -309,7 +257,7 @@ bool UsbdSec_EnsurePatch() {
                 } else if (HasForeignHookAt(auth)) {
                     authActive = true;
                     LogInfo("[USBD] UsbdIsDeviceAuthenticated con hook ajeno (no canonico); no se toca (fail-closed).");
-                } else {
+                } else if (mayPatch) {
 #if ANYLINK_INCLUDE_USBDSEC
                     if (!g_usbdAuthPatchedByUs) {
                         g_usbdAuthAddr = p;
@@ -336,19 +284,14 @@ bool UsbdSec_EnsurePatch() {
         // parcheados (J-Runner/XeUnshackle) y en builds distintas de la esperada.
         // Las capabilities de mandos XInput de clase 2 se corrigen aparte con
         // XInputCaps_EnsurePatch() (verificando el opcode original).
-        return authActive;
+        g_usbdSecActive = authActive;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogError("[USBD] Exception applying UsbdSecPatch: 0x%08X",
                  static_cast<unsigned>(GetExceptionCode()));
-        return false;
     }
-#else
-    return false;
-#endif
 }
 
 void UsbdSec_RestorePatch() {
-#ifdef _XBOX
     __try {
         if (g_usbdAuthPatchedByUs && g_usbdAuthAddr &&
             IsMemoryAddressValid(g_usbdAuthAddr) && IsMemoryAddressValid(g_usbdAuthAddr + 1)) {
@@ -360,11 +303,9 @@ void UsbdSec_RestorePatch() {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-#endif
 }
 
 bool XInputCaps_EnsurePatch() {
-#ifdef _XBOX
     __try {
         const WORD build = (XboxKrnlVersion && IsMemoryAddressValid(XboxKrnlVersion))
             ? XboxKrnlVersion->Build : 0u;
@@ -423,13 +364,9 @@ bool XInputCaps_EnsurePatch() {
         LogError("[XICAPS] Exception: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
         return false;
     }
-#else
-    return false;
-#endif
 }
 
 void XInputCaps_RestorePatch() {
-#ifdef _XBOX
     __try {
         if (g_xicapsBailPatchedByUs && g_xicapsBailAddr && IsMemoryAddressValid(g_xicapsBailAddr)) {
             *g_xicapsBailAddr = g_xicapsBailOrig;
@@ -445,278 +382,6 @@ void XInputCaps_RestorePatch() {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-#endif
-}
-
-bool VerifyOpcodeSignature(const u32* address, u32 expectedOpcode, u32 opcodeMask) {
-    if (!IsMemoryAddressValid(address)) {
-        return false;
-    }
-    u32 word = *address;
-    if (word == 0 || word == 0xFFFFFFFF) {
-        return false;
-    }
-    if (opcodeMask != 0 && ((word & opcodeMask) != (expectedOpcode & opcodeMask))) {
-        return false;
-    }
-    return true;
-}
-
-void LogXex2ModuleImports(
-    const char* targetModuleName,
-    const char* importedModuleName,
-    const u32* probeOrdinals,
-    u32 probeCount
-) {
-#ifdef _XBOX
-    if (!targetModuleName || !importedModuleName) {
-        return;
-    }
-
-    __try {
-        HANDLE hTarget = NULL;
-        if (XexGetModuleHandle(targetModuleName, &hTarget) != STATUS_SUCCESS || !IsMemoryAddressValid(hTarget)) {
-            LogError("XEX2 Diag: módulo '%s' no está mapeado.", targetModuleName);
-            return;
-        }
-
-        PLDR_DATA_TABLE_ENTRY_MIN ldr = reinterpret_cast<PLDR_DATA_TABLE_ENTRY_MIN>(hTarget);
-        if (!IsMemoryAddressValid(ldr->XexHeaderBase)) {
-            LogError("XEX2 Diag: XexHeaderBase inválido para '%s'.", targetModuleName);
-            return;
-        }
-
-        PXEX_IMPORT_DESCRIPTOR importDesc = reinterpret_cast<PXEX_IMPORT_DESCRIPTOR>(
-            RtlImageXexHeaderField(ldr->XexHeaderBase, 0x000103FF)
-        );
-        if (!IsMemoryAddressValid(importDesc)) {
-            LogError("XEX2 Diag: no se encontró XEX_HEADER_IMPORT_LIBRARIES en '%s'.", targetModuleName);
-            return;
-        }
-
-        LogInfo("XEX2 Diag: Tabla de importaciones encontrada en '%s' (ModuleCount=%u, NameTableSize=%u).",
-                targetModuleName,
-                static_cast<unsigned>(importDesc->ModuleCount),
-                static_cast<unsigned>(importDesc->NameTableSize));
-
-        const char* stringTable = reinterpret_cast<const char*>(importDesc + 1);
-        const u8* tableCursor = reinterpret_cast<const u8*>(stringTable) + importDesc->NameTableSize;
-
-        for (DWORD modIdx = 0; modIdx < importDesc->ModuleCount; ++modIdx) {
-            const XEX_IMPORT_TABLE_ORG* impTable = reinterpret_cast<const XEX_IMPORT_TABLE_ORG*>(tableCursor);
-            if (!IsMemoryAddressValid(impTable) || impTable->TableSize < sizeof(XEX_IMPORT_TABLE_ORG)) {
-                break;
-            }
-
-            const char* modName = GetImportModuleName(stringTable, importDesc->NameTableSize, impTable->ModuleIndex);
-            if (modName) {
-                LogInfo("XEX2 Diag:   Import[%u] idx=%u módulo='%s' (ImportCount=%u)",
-                        static_cast<unsigned>(modIdx),
-                        static_cast<unsigned>(impTable->ModuleIndex),
-                        modName,
-                        static_cast<unsigned>(impTable->ImportCount));
-
-                if (_stricmp(modName, importedModuleName) == 0 && probeOrdinals && probeCount > 0) {
-                    for (u32 p = 0; p < probeCount; ++p) {
-                        void* targetFn = ResolveModuleExport(importedModuleName, probeOrdinals[p]);
-                        u32 targetAddr = reinterpret_cast<u32>(targetFn);
-                        int matchedRecords = 0;
-                        if (targetAddr != 0) {
-                            for (WORD r = 0; r < impTable->ImportCount; ++r) {
-                                u32* recAddr = reinterpret_cast<u32*>(impTable->ImportStubAddr[r]);
-                                if (!IsMemoryAddressValid(recAddr)) {
-                                    continue;
-                                }
-                                u32 decoded = 0;
-                                u32* indSlot = NULL;
-                                if (*recAddr == targetAddr ||
-                                    (DecodePowerPCThunkTarget(recAddr, decoded, &indSlot) && decoded == targetAddr)) {
-                                    ++matchedRecords;
-                                }
-                            }
-                        }
-                        LogInfo("XEX2 Diag:   Sonda %s@%u (0x%08X) -> %d coincidencia(s) en '%s'.",
-                                importedModuleName,
-                                static_cast<unsigned>(probeOrdinals[p]),
-                                static_cast<unsigned>(targetAddr),
-                                matchedRecords,
-                                targetModuleName);
-                    }
-                }
-            }
-
-            tableCursor += impTable->TableSize;
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("Excepción controlada en LogXex2ModuleImports: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
-    }
-#else
-    (void)targetModuleName;
-    (void)importedModuleName;
-    (void)probeOrdinals;
-    (void)probeCount;
-#endif
-}
-
-bool InstallChainedIatHook(
-    const char* targetModuleName,
-    const char* importedModuleName,
-    u32 importOrdinal,
-    void* detourFunction,
-    IatHookRecord& outRecord
-) {
-    memset(&outRecord, 0, sizeof(outRecord));
-#ifdef _XBOX
-    if (!targetModuleName || !importedModuleName || !detourFunction) {
-        return false;
-    }
-
-    __try {
-        HANDLE hTarget = NULL;
-        if (XexGetModuleHandle(targetModuleName, &hTarget) != STATUS_SUCCESS || !IsMemoryAddressValid(hTarget)) {
-            LogInfo("XEX2 Hook: módulo destino '%s' aún no está mapeado.", targetModuleName);
-            return false;
-        }
-
-        PLDR_DATA_TABLE_ENTRY_MIN ldr = reinterpret_cast<PLDR_DATA_TABLE_ENTRY_MIN>(hTarget);
-        if (!IsMemoryAddressValid(ldr->XexHeaderBase)) {
-            return false;
-        }
-
-        // XEX_HEADER_IMPORT_LIBRARIES = 0x000103FF
-        PXEX_IMPORT_DESCRIPTOR importDesc = reinterpret_cast<PXEX_IMPORT_DESCRIPTOR>(
-            RtlImageXexHeaderField(ldr->XexHeaderBase, 0x000103FF)
-        );
-        if (!IsMemoryAddressValid(importDesc)) {
-            return false;
-        }
-
-        void* resolvedTarget = ResolveModuleExport(importedModuleName, importOrdinal);
-        if (!resolvedTarget) {
-            LogInfo("XEX2 Hook: no se pudo resolver %s@%u.", importedModuleName, static_cast<unsigned>(importOrdinal));
-            return false;
-        }
-
-        u32 targetAddr = reinterpret_cast<u32>(resolvedTarget);
-        u32 detourAddr = reinterpret_cast<u32>(detourFunction);
-
-        const char* stringTable = reinterpret_cast<const char*>(importDesc + 1);
-        const u8* tableCursor = reinterpret_cast<const u8*>(stringTable) + importDesc->NameTableSize;
-
-        for (DWORD modIdx = 0; modIdx < importDesc->ModuleCount; ++modIdx) {
-            const XEX_IMPORT_TABLE_ORG* impTable = reinterpret_cast<const XEX_IMPORT_TABLE_ORG*>(tableCursor);
-            if (!IsMemoryAddressValid(impTable) || impTable->TableSize < sizeof(XEX_IMPORT_TABLE_ORG)) {
-                break;
-            }
-
-            const char* modName = GetImportModuleName(stringTable, importDesc->NameTableSize, impTable->ModuleIndex);
-            if (modName && _stricmp(modName, importedModuleName) == 0) {
-                for (WORD r = 0; r < impTable->ImportCount; ++r) {
-                    u32* recAddr = reinterpret_cast<u32*>(impTable->ImportStubAddr[r]);
-                    if (!IsMemoryAddressValid(recAddr)) {
-                        continue;
-                    }
-
-                    // Caso 1: Entrada IAT directa en memoria de datos
-                    if (*recAddr == targetAddr && !outRecord.hasIatSlot) {
-                        outRecord.iatSlot = recAddr;
-                        outRecord.originalIatValue = *recAddr;
-                        outRecord.hasIatSlot = true;
-
-                        *recAddr = detourAddr;
-                        FlushPowerPCCache(recAddr, sizeof(u32));
-                        continue;
-                    }
-
-                    // Caso 2: Thunk PowerPC de 16 bytes en .text (lis + ori/addi/lwz + mtctr + bctr)
-                    u32 decoded = 0;
-                    u32* indirectSlot = NULL;
-                    if (DecodePowerPCThunkTarget(recAddr, decoded, &indirectSlot) && decoded == targetAddr) {
-                        if (XboxIatHookPolicy::IsIndirectThunk(indirectSlot)) {
-                            // Thunk indirecto lwz: el slot es la unica fuente de
-                            // verdad. Nunca reescribir las instrucciones del
-                            // thunk con WriteJump16; si el slot ya se parcheo,
-                            // no hay nada mas que hacer con esta entrada.
-                            if (XboxIatHookPolicy::ShouldPatchIndirectSlot(true, outRecord.hasIatSlot)) {
-                                outRecord.iatSlot = indirectSlot;
-                                outRecord.originalIatValue = *indirectSlot;
-                                outRecord.hasIatSlot = true;
-
-                                *indirectSlot = detourAddr;
-                                FlushPowerPCCache(indirectSlot, sizeof(u32));
-                            }
-                            continue;
-                        }
-                        if (XboxIatHookPolicy::ShouldPatchThunk(false, outRecord.hasThunkPatch)) {
-                            outRecord.thunkAddress = recAddr;
-                            for (int i = 0; i < 4; ++i) {
-                                outRecord.originalThunkBytes[i] = recAddr[i];
-                            }
-                            outRecord.hasThunkPatch = true;
-
-                            WriteJump16(recAddr, detourAddr);
-                            FlushPowerPCCache(recAddr, 16);
-                        }
-                    }
-                }
-            }
-
-            tableCursor += impTable->TableSize;
-        }
-
-        if (outRecord.hasIatSlot || outRecord.hasThunkPatch) {
-            outRecord.originalTarget = targetAddr;
-            outRecord.detourTarget = detourAddr;
-            outRecord.ordinal = importOrdinal;
-            outRecord.active = true;
-            LogInfo("XEX2 Hook instalado: %s -> %s@%u (iat=%d, thunk=%d, orig=0x%08X).",
-                    targetModuleName,
-                    importedModuleName,
-                    static_cast<unsigned>(importOrdinal),
-                    outRecord.hasIatSlot ? 1 : 0,
-                    outRecord.hasThunkPatch ? 1 : 0,
-                    static_cast<unsigned>(outRecord.originalTarget));
-            return true;
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("Excepción controlada en InstallChainedIatHook (%s -> %s@%u): 0x%08X",
-                 targetModuleName, importedModuleName, static_cast<unsigned>(importOrdinal),
-                 static_cast<unsigned>(GetExceptionCode()));
-        return false;
-    }
-#else
-    (void)targetModuleName;
-    (void)importedModuleName;
-    (void)importOrdinal;
-    (void)detourFunction;
-#endif
-    return false;
-}
-
-void RestoreChainedIatHook(IatHookRecord& record) {
-#ifdef _XBOX
-    if (!record.active) {
-        return;
-    }
-    __try {
-        if (record.hasIatSlot && IsMemoryAddressValid(record.iatSlot)) {
-            *(record.iatSlot) = record.originalIatValue;
-            FlushPowerPCCache(record.iatSlot, sizeof(u32));
-        }
-        if (record.hasThunkPatch && IsMemoryAddressValid(record.thunkAddress) &&
-            IsMemoryAddressValid(record.thunkAddress + 3)) {
-            for (int i = 0; i < 4; ++i) {
-                record.thunkAddress[i] = record.originalThunkBytes[i];
-            }
-            FlushPowerPCCache(record.thunkAddress, 16);
-        }
-        record.active = false;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        record.active = false;
-    }
-#else
-    record.active = false;
-#endif
 }
 
 bool InstallChainedTrampoline(
@@ -727,7 +392,6 @@ bool InstallChainedTrampoline(
     TrampolineHookRecord& outRecord
 ) {
     memset(&outRecord, 0, sizeof(outRecord));
-#ifdef _XBOX
     if (!targetAddress || !detourFunction || !execStubBuffer || execStubWordCapacity < 24) {
         return false;
     }
@@ -743,15 +407,6 @@ bool InstallChainedTrampoline(
     }
 
     __try {
-        if (Config_GetDiagVerbose()) {
-            LogInfo("Trampoline 0x%08X prólogo original: %08X %08X %08X %08X",
-                    reinterpret_cast<u32>(target),
-                    static_cast<unsigned>(target[0]),
-                    static_cast<unsigned>(target[1]),
-                    static_cast<unsigned>(target[2]),
-                    static_cast<unsigned>(target[3]));
-        }
-
         // Si algún Stealth Server u otro plugin ya colocó un salto de 16 bytes, encadenar limpiamente
         u32 prevDest = 0;
         u32* indSlot = NULL;
@@ -873,29 +528,15 @@ bool InstallChainedTrampoline(
         FlushPowerPCCache(target, 16);
 
         outRecord.active = true;
-        if (Config_GetDiagVerbose()) {
-            LogInfo("Trampoline PowerPC instalado en 0x%08X (stub .text=0x%08X, %u words).",
-                    reinterpret_cast<u32>(target),
-                    reinterpret_cast<u32>(stub),
-                    static_cast<unsigned>(outIdx));
-        }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogError("Excepción controlada al instalar trampoline en 0x%08X: 0x%08X",
                  reinterpret_cast<u32>(target), static_cast<unsigned>(GetExceptionCode()));
         return false;
     }
-#else
-    (void)targetAddress;
-    (void)detourFunction;
-    (void)execStubBuffer;
-    (void)execStubWordCapacity;
-    return false;
-#endif
 }
 
 void RestoreChainedTrampoline(TrampolineHookRecord& record) {
-#ifdef _XBOX
     if (!record.active || !IsMemoryAddressValid(record.targetAddress) ||
         !IsMemoryAddressValid(record.targetAddress + 3)) {
         record.active = false;
@@ -910,7 +551,4 @@ void RestoreChainedTrampoline(TrampolineHookRecord& record) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         record.active = false;
     }
-#else
-    record.active = false;
-#endif
 }

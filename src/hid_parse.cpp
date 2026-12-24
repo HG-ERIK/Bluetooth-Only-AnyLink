@@ -295,12 +295,6 @@ bool Hid_LookupProfile(u16 vid, u16 pid, HidProfile& out) {
     return false;
 }
 
-u8 Hid_DetectFamily(u16 vid, u16 pid) {
-    HidProfile p;
-    Hid_LookupProfile(vid, pid, p);
-    return p.family;
-}
-
 bool Hid_UsesPs3OutputProtocol(u16 vid, u16 pid, u8 family) {
     if (family == HID_FAMILY_PS3) return true;
     // PowerA 1427441-01 Wireless Controller for PlayStation 3: el dongle RF
@@ -1970,19 +1964,6 @@ u8 ReportIdOf(const HidDeviceInfo& info, const u8* report, u16 len, const u8*& d
 
 } // namespace
 
-// Envoltorios publicos para el camino BLE/HOGP (ble_hogp.cpp).
-bool DecodeSteamControllerReport(const u8* report, u16 len, HidPadState& pad) {
-    HidDeviceInfo info;
-    memset(&info, 0, sizeof(info));
-    info.kind = HID_KIND_GAMEPAD;
-    info.family = HID_FAMILY_STEAM;
-    info.brand = HID_BRAND_VALVE;
-    info.model = HID_MODEL_STEAM_CONTROLLER;
-    info.vid = 0x28DEu;
-    info.pid = 0x1102u;
-    return Hid_DecodeGamepad(info, report, len, pad);
-}
-
 static short SteamBleS16(const u8* p) {
     return static_cast<short>(static_cast<u16>(p[0]) | (static_cast<u16>(p[1]) << 8));
 }
@@ -2045,24 +2026,12 @@ bool SteamBle_HandleReport(SteamBleState& st, const u8* report, u16 len, HidPadS
     return false;
 }
 
-bool DecodeXboxGip(const u8* report, u16 len, HidPadState& pad) {
-    return DecodeXboxGipInternal(report, len, pad);
-}
-
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad) {
     return DecodeXboxBtInternal(data, dataLen, pad);
 }
 
 bool DecodeFlydigiBle(const u8* report, u16 len, HidPadState& pad) {
     return DecodeFlydigiBleInternal(report, len, pad);
-}
-
-bool DecodeXboxXid(const u8* report, u16 len, HidPadState& pad) {
-    return DecodeXboxXidInternal(report, len, pad);
-}
-
-bool DecodeWiiRemote(const u8* report, u16 len, HidPadState& pad) {
-    return DecodeWiiRemoteInternal(report, len, pad);
 }
 
 u32 Hid_RawWithDpad(const HidPadState& pad) {
@@ -2313,96 +2282,6 @@ bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len,
     pad.battery = 0xFF;
     if (a.hasBatt) pad.battery = static_cast<u8>(ClampI(ScaleUnsigned(a.battRaw, a.battMin, a.battMax), 0, 100));
     pad.valid = 1;
-    return true;
-}
-
-bool Hid_DecodeKeyboard(const HidDeviceInfo& info, const u8* report, u16 len,
-                        HidKeyboardState& kb) {
-    if (info.fieldCount == 0) return false;
-    const u8* data = NULL;
-    u16 dataLen = 0;
-    const u8 rid = ReportIdOf(info, report, len, data, dataLen);
-    if (rid == 0xFF || !data || dataLen == 0) return false;
-
-    memset(&kb, 0, sizeof(kb));
-    u8 keys[6];
-    int keyCount = 0;
-    bool matched = false;
-    const int maxBytes = (dataLen < HID_MAX_REPORT_BYTES) ? static_cast<int>(dataLen) : HID_MAX_REPORT_BYTES;
-
-    for (int i = 0; i < info.fieldCount; ++i) {
-        const HidField& f = info.fields[i];
-        if (f.reportType != 0 || f.reportId != rid) continue;
-        if (f.flags & HID_FIELD_CONSTANT) continue;
-        if (f.bitSize == 0 || f.bitSize > 32) continue;
-        const int byteNeeded = (f.bitOffset + f.bitSize + 7) / 8;
-        if (byteNeeded > maxBytes) continue;
-        // Solo campos propios de teclado (pagina de uso 0x07 o arrays de usages).
-        if (!(f.flags & HID_FIELD_ARRAY) && f.usagePage != 0x07u) continue;
-        matched = true;
-
-        if (f.flags & HID_FIELD_ARRAY) {
-            for (u32 s = 0; s < 6u; ++s) {
-                const u16 off = static_cast<u16>(f.bitOffset + s * f.bitSize);
-                if ((off + f.bitSize + 7) / 8 > maxBytes) break;
-                const u32 key = GetBits(data, off, f.bitSize);
-                if (key >= (u32)f.usageMin && key <= (u32)f.usageMax && key != 0u) {
-                    if (keyCount < 6) keys[keyCount++] = static_cast<u8>(key);
-                }
-            }
-        } else if (f.usagePage == 0x07u) {
-            const u32 raw = GetBits(data, f.bitOffset, f.bitSize);
-            if (raw != 0) {
-                if (f.usage >= 0xE0u && f.usage <= 0xE7u) {
-                    kb.modifiers |= static_cast<u16>(1u << (f.usage - 0xE0u));
-                } else if (f.usage >= 0x04u) {
-                    if (keyCount < 6) keys[keyCount++] = static_cast<u8>(f.usage);
-                }
-            }
-        }
-    }
-
-    for (int i = 0; i < keyCount; ++i) kb.keys[i] = keys[i];
-    kb.keyCount = static_cast<u8>(keyCount);
-    kb.lastKey = (keyCount > 0) ? keys[0] : 0;
-    kb.valid = 1;
-    if (!matched) return false;
-    return true;
-}
-
-bool Hid_DecodeMouse(const HidDeviceInfo& info, const u8* report, u16 len,
-                     HidMouseState& ms) {
-    if (info.fieldCount == 0) return false;
-    const u8* data = NULL;
-    u16 dataLen = 0;
-    const u8 rid = ReportIdOf(info, report, len, data, dataLen);
-    if (rid == 0xFF || !data || dataLen == 0) return false;
-
-    memset(&ms, 0, sizeof(ms));
-    bool matched = false;
-    const int maxBytes = (dataLen < HID_MAX_REPORT_BYTES) ? static_cast<int>(dataLen) : HID_MAX_REPORT_BYTES;
-    for (int i = 0; i < info.fieldCount; ++i) {
-        const HidField& f = info.fields[i];
-        if (f.reportType != 0 || f.reportId != rid) continue;
-        if (f.flags & HID_FIELD_CONSTANT) continue;
-        if (f.bitSize == 0 || f.bitSize > 32) continue;
-        const int byteNeeded = (f.bitOffset + f.bitSize + 7) / 8;
-        if (byteNeeded > maxBytes) continue;
-        const u32 raw = GetBits(data, f.bitOffset, f.bitSize);
-        const int val = SignExtend(raw, f.bitSize);
-        if (f.usagePage == 0x01u) {
-            if (f.usage == 0x30u) { ms.deltaX = static_cast<short>(val); matched = true; }
-            else if (f.usage == 0x31u) { ms.deltaY = static_cast<short>(-val); matched = true; }
-            else if (f.usage == 0x38u) { ms.wheel = static_cast<short>(val); matched = true; }
-        } else if (f.usagePage == 0x09u) {
-            matched = true;
-            if (f.usage >= 1u && f.usage <= 16u && val != 0) {
-                ms.buttons |= static_cast<u16>(1u << (f.usage - 1u));
-            }
-        }
-    }
-    if (!matched) return false;
-    ms.valid = 1;
     return true;
 }
 

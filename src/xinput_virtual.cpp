@@ -3,17 +3,12 @@
 #include "bt_hid.h"
 #include "ble_hogp.h"
 #include "usb_hid.h"
-#include "kbm_map.h"
 #include "logger.h"
 #include "xbox_hooks.h"
-#include "ampjack_bridge.h"
-#include "config_store.h"
-#include "remap.h"
 #include "hid_stability_policy.h"
 
 #include <string.h>
 
-#ifdef _XBOX
 #include <xtl.h>
 
 #ifndef XINPUT_DEVSUBTYPE_GUITAR
@@ -96,7 +91,7 @@ static XamInputGetState_t  g_origGetState = NULL;
 static XamInputGetState_t  g_pfnGetState = NULL;
 static XamUserBindDeviceCallback_t g_bind = NULL;
 static XamInputSendXenonButtonPress_t g_pfnSendXenon = NULL;
-static volatile LONG g_suppressGuide = 0;
+static volatile LONG g_vibrationScale = 100;
 static volatile LONG g_overlayCapture = 0;
 static volatile LONG g_overlayButtons = 0;
 static volatile LONG g_overlayThumbLX = 0;
@@ -270,8 +265,6 @@ static bool GetSourcePadState(int v, HidPadState& out) {
     if (st == static_cast<LONG>(XV_SRC_USB)) return HidUsb_GetGamepadStateSlot(sl, out);
     if (st == static_cast<LONG>(XV_SRC_BT))  return BtHid_GetSlotGamepadState(sl, out);
     if (st == static_cast<LONG>(XV_SRC_BLE)) return BleHogp_GetPadState(out);
-    if (st == static_cast<LONG>(XV_SRC_KBM))     return Kbm_GetPadState(out);
-    if (st == static_cast<LONG>(XV_SRC_AMPJACK)) return AmpJack_GetSlotPadState(static_cast<int>(sl), out);
     memset(&out, 0, sizeof(out));
     return false;
 }
@@ -517,7 +510,7 @@ static DWORD Hook_XamInputSetState(DWORD user, DWORD flags, XINPUT_VIBRATION* vi
 static void FillVirtualCapsEx(XInputCapsExK* caps) {
     memset(caps, 0, sizeof(*caps));
     caps->Type    = XINPUT_DEVTYPE_GAMEPAD;
-    caps->SubType = Remap_GetGuitarMode() ? XINPUT_DEVSUBTYPE_GUITAR : XINPUT_DEVSUBTYPE_GAMEPAD;
+    caps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
     caps->Flags   = 0x0001u; // XINPUT_CAPS_FFB_SUPPORTED
     caps->Gamepad.wButtons = 0xF3FFu;
     caps->Gamepad.bLeftTrigger = 0xFFu;
@@ -533,7 +526,7 @@ static void FillVirtualCapsEx(XInputCapsExK* caps) {
 static void FillVirtualCapsStd(XINPUT_CAPABILITIES* caps) {
     memset(caps, 0, sizeof(*caps));
     caps->Type    = XINPUT_DEVTYPE_GAMEPAD;
-    caps->SubType = Remap_GetGuitarMode() ? XINPUT_DEVSUBTYPE_GUITAR : XINPUT_DEVSUBTYPE_GAMEPAD;
+    caps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
     caps->Flags   = XINPUT_CAPS_FFB_SUPPORTED;
     caps->Gamepad.wButtons        = 0xF3FFu;
     caps->Gamepad.bLeftTrigger    = 0xFFu;
@@ -964,8 +957,7 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
     InterlockedExchange(&g_bindFailLogged, 0);
     const char* srcName = (srcType == XV_SRC_BT)      ? "BT"
                         : (srcType == XV_SRC_BLE)     ? "BLE"
-                        : (srcType == XV_SRC_KBM)     ? "KBM"
-                        : (srcType == XV_SRC_AMPJACK) ? "AJ" : "USB";
+                        : "USB";
     LogInfo("[XV] Slot %d (%s #%u) active as P%d (mode %s ctx=0x%08X uid=0x%08X).",
             v,
             srcName,
@@ -999,7 +991,6 @@ static void UnbindSlot(int v) {
     if (srcType == XV_SRC_USB)     HidUsb_SetSlotRumble(srcSlot, 0u, 0u, 0u);
     else if (srcType == XV_SRC_BT) BtHid_SetSlotRumble(srcSlot, 0u, 0u, 0u);
     else if (srcType == XV_SRC_BLE)     BleHogp_SetRumble(0u, 0u);
-    else if (srcType == XV_SRC_AMPJACK) AmpJack_OnPadUnbinding(static_cast<int>(srcSlot));
 
     InterlockedExchange(&vs.active, 0);
     const LONG u = InterlockedExchange(&vs.user, -1);
@@ -1274,9 +1265,6 @@ void Xv_Tick() {
                 InterlockedCompareExchange(&g_ogLastRight, 0, 0));
     }
 
-    // Calcular estado del mapeador teclado/raton en el hilo pasivo.
-    Kbm_Tick(16.0f);
-
     // 1) Desvincular slots virtuales cuyo origen USB o BT se desconecto.
     for (int v = 0; v < kMaxXvSlots; ++v) {
         XvSlot& vs = g_vslots[v];
@@ -1287,8 +1275,6 @@ void Xv_Tick() {
         if (st == static_cast<LONG>(XV_SRC_USB))     alive = HidUsb_IsSlotGamepadReady(sl);
         else if (st == static_cast<LONG>(XV_SRC_BT)) alive = BtHid_IsSlotReadyWithData(sl);
         else if (st == static_cast<LONG>(XV_SRC_BLE)) alive = BleHogp_IsPadReady();
-        else if (st == static_cast<LONG>(XV_SRC_KBM))     alive = Kbm_IsReady();
-        else if (st == static_cast<LONG>(XV_SRC_AMPJACK)) alive = AmpJack_IsSlotReady(static_cast<int>(sl));
         if (!alive) {
             UnbindSlot(v);
         }
@@ -1298,18 +1284,6 @@ void Xv_Tick() {
     // Respetar el enfriamiento tras UnbindSlot para no reutilizar el mismo
     // (uid, ctx) antes de que XAM complete la desconexion del mando saliente.
     const DWORD bindNow = AnyLink_NowMs();
-    for (int ai = 0; ai < 4; ++ai) {
-        if (!AmpJack_IsSlotReady(ai)) continue;
-        if (FindSlotBySource(XV_SRC_AMPJACK, static_cast<u8>(ai)) >= 0) continue;
-        for (int v = 0; v < kMaxXvSlots; ++v) {
-            if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) == 0 &&
-                XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
-                BindSlot(v, XV_SRC_AMPJACK, static_cast<u8>(ai));
-                break;
-            }
-        }
-    }
-
     // 2) Vincular nuevos mandos USB listos en slots libres.
     for (u32 ui = 0u; ui < static_cast<u32>(HID_USB_MAX_SLOTS); ++ui) {
         if (!HidUsb_IsSlotGamepadReady(ui)) continue;
@@ -1342,17 +1316,6 @@ void Xv_Tick() {
             if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) == 0 &&
                 XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
                 BindSlot(v, XV_SRC_BLE, 0u);
-                break;
-            }
-        }
-    }
-
-    // 3c) Teclado/raton mapeados: una sola fuente virtual si esta activa.
-    if (Kbm_IsEnabled() && Kbm_IsReady() && FindSlotBySource(XV_SRC_KBM, 0u) < 0) {
-        for (int v = 0; v < kMaxXvSlots; ++v) {
-            if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) == 0 &&
-                XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
-                BindSlot(v, XV_SRC_KBM, 0u);
                 break;
             }
         }
@@ -1391,13 +1354,12 @@ void Xv_Tick() {
                 if (right > 0u) right = (right > 21845u) ? 65535u : static_cast<u16>(right * 3u);
             }
             // Escala de vibracion configurable desde el Manager (0..100 %).
-            const u16 vibScale = static_cast<u16>(Config_GetVibrationScale());
+            const u16 vibScale = static_cast<u16>(g_vibrationScale);
             const u16 sLeft  = static_cast<u16>((static_cast<u32>(left)  * vibScale) / 100u);
             const u16 sRight = static_cast<u16>((static_cast<u32>(right) * vibScale) / 100u);
             if (st == static_cast<LONG>(XV_SRC_USB))     HidUsb_SetSlotRumble(sl, sLeft, sRight, playerIdx);
             else if (st == static_cast<LONG>(XV_SRC_BT)) BtHid_SetSlotRumble(sl, sLeft, sRight, playerIdx);
             else if (st == static_cast<LONG>(XV_SRC_BLE))     BleHogp_SetRumble(sLeft, sRight);
-            else if (st == static_cast<LONG>(XV_SRC_AMPJACK)) AmpJack_SetSlotRumble(static_cast<int>(sl), static_cast<u8>(sLeft >> 8), static_cast<u8>(sRight >> 8));
             if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0 &&
                 (sLeft != 0u || sRight != 0u) &&
                 InterlockedCompareExchange(&g_ogRumblePushLogged, 1, 0) == 0) {
@@ -1412,18 +1374,8 @@ void Xv_Tick() {
         if (st == static_cast<LONG>(XV_SRC_USB))     srcGuide = HidUsb_ConsumeSlotGuidePressed(sl);
         else if (st == static_cast<LONG>(XV_SRC_BT)) srcGuide = BtHid_ConsumeSlotGuidePressed(sl);
         else if (st == static_cast<LONG>(XV_SRC_BLE)) srcGuide = BleHogp_ConsumeGuidePressed();
-        else if (st == static_cast<LONG>(XV_SRC_AMPJACK)) srcGuide = AmpJack_ConsumeSlotGuide(static_cast<int>(sl));
-        else if (st == static_cast<LONG>(XV_SRC_KBM)) {
-            HidPadState kbPad;
-            memset(&kbPad, 0, sizeof(kbPad));
-            const bool gNow = (GetSourcePadState(v, kbPad) &&
-                               (kbPad.buttons & HID_PAD_GUIDE_BIT) != 0u);
-            const LONG gPrev = InterlockedExchange(&vs.prevGuide, gNow ? 1 : 0);
-            srcGuide = gNow && (gPrev == 0);
-        }
         const bool hookGuide = (InterlockedExchange(&vs.guidePending, 0) != 0);
-        if ((srcGuide || hookGuide) && g_pfnSendXenon != NULL &&
-            InterlockedCompareExchange(&g_suppressGuide, 0, 0) == 0) {
+        if ((srcGuide || hookGuide) && g_pfnSendXenon != NULL) {
             // 1.5 s: evita "tormentas" de Guia durante el inicio de sesion Live
             // (Stealth Servers y el dashboard tambien reaccionan al boton Guia).
             if (now - vs.lastGuideMs >= 1500u) {
@@ -1437,23 +1389,8 @@ void Xv_Tick() {
     }
 }
 
-bool Xv_IsActive() {
-    for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) != 0) return true;
-    }
-    return false;
-}
-
-bool Xv_IsAvailable() {
-    return InterlockedCompareExchange(&g_available, 0, 0) == 2;
-}
-
-bool Xv_IsEnabled() {
-    return InterlockedCompareExchange(&g_enabled, 0, 0) != 0;
-}
-
-void Xv_SetGuideSuppress(bool enabled) {
-    InterlockedExchange(&g_suppressGuide, enabled ? 1 : 0);
+void Xv_SetVibrationScale(u8 percent) {
+    InterlockedExchange(&g_vibrationScale, percent);
 }
 
 void Xv_SetEnabled(bool enabled) {
@@ -1466,14 +1403,6 @@ void Xv_SetEnabled(bool enabled) {
     if (st == 0 || (st == -1 && InterlockedCompareExchange(&g_available, 0, -1) == -1)) {
         Xv_Initialize();
     }
-}
-
-void Xv_SetSafeHooks(bool enabled) {
-    InterlockedExchange(&g_safeHooks, enabled ? 1 : 0);
-}
-
-void Xv_SetKernelHooks(bool enabled) {
-    InterlockedExchange(&g_kernelHooks, enabled ? 1 : 0);
 }
 
 void Xv_SetXbox1ModeEnabled(bool enabled) {
@@ -1492,14 +1421,6 @@ void Xv_SetXbox1ModeEnabled(bool enabled) {
     }
 }
 
-void Xv_SetTitleEmulationAllowed(bool allowed) {
-    const LONG wasBlocked = InterlockedExchange(&g_titleBlocked, allowed ? 0 : 1);
-    if (!allowed && wasBlocked == 0) {
-        // Titulo en la lista de excepciones: soltar ya los pads virtuales.
-        UnbindAllVirtualPads();
-    }
-}
-
 void Xv_OnTitleChanged() {
     if (InterlockedCompareExchange(&g_available, 0, 0) == 2) {
         // XAM puede soltar los binds de dispositivo al cambiar de titulo:
@@ -1508,31 +1429,11 @@ void Xv_OnTitleChanged() {
     }
 }
 
-u8 Xv_GetUserIndex() {
-    for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) != 0) {
-            const LONG u = InterlockedCompareExchange(&g_vslots[i].user, 0, 0);
-            if (u >= 0 && u < 4) return static_cast<u8>(u);
-        }
-    }
-    return 0xFF;
-}
-
 u8 Xv_GetPlayerForSource(u8 sourceType, u8 sourceSlot) {
     const int v = FindSlotBySource(sourceType, sourceSlot);
     if (v < 0) return 0xFF;
     const LONG u = InterlockedCompareExchange(&g_vslots[v].user, 0, 0);
     return (u >= 0 && u < 4) ? static_cast<u8>(u) : 0xFF;
-}
-
-bool Xv_GetSlotUidAndCtx(u8 sourceType, u8 sourceSlot, u32* outUid, u32* outCtx) {
-    const int v = FindSlotBySource(sourceType, sourceSlot);
-    if (v < 0) return false;
-    if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) == 0) return false;
-    if (InterlockedCompareExchange(&g_vslots[v].bound, 0, 0) == 0) return false;
-    if (outUid) *outUid = static_cast<u32>(g_vslots[v].uid);
-    if (outCtx) *outCtx = static_cast<u32>(g_vslots[v].ctx);
-    return true;
 }
 
 int Xv_CallXamBind(u32 uid, u32 ctx, u8 category, u8 disconnect, u8* outUser) {
@@ -1560,17 +1461,6 @@ int Xv_CallXamBind(u32 uid, u32 ctx, u8 category, u8 disconnect, u8* outUser) {
     return st;
 }
 
-u8 Xv_GetActiveMask() {
-    u8 mask = 0u;
-    for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) != 0) {
-            const LONG u = InterlockedCompareExchange(&g_vslots[i].user, 0, 0);
-            if (u >= 0 && u < 4) mask |= static_cast<u8>(1u << u);
-        }
-    }
-    return mask;
-}
-
 u32 Xv_GetActiveCount() {
     u32 n = 0u;
     for (int i = 0; i < kMaxXvSlots; ++i) {
@@ -1579,115 +1469,3 @@ u32 Xv_GetActiveCount() {
     return n;
 }
 
-u16 Xv_GetLeftMotor() {
-    for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) != 0) {
-            return static_cast<u16>(InterlockedCompareExchange(&g_vslots[i].leftMotor, 0, 0) & 0xFFFF);
-        }
-    }
-    return 0u;
-}
-
-u16 Xv_GetRightMotor() {
-    for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) != 0) {
-            return static_cast<u16>(InterlockedCompareExchange(&g_vslots[i].rightMotor, 0, 0) & 0xFFFF);
-        }
-    }
-    return 0u;
-}
-
-void Xv_TestVibration(u16 left, u16 right, u32 /*ms*/) {
-    for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) == 0) continue;
-        InterlockedExchange(&g_vslots[i].leftMotor, static_cast<LONG>(left));
-        InterlockedExchange(&g_vslots[i].rightMotor, static_cast<LONG>(right));
-        InterlockedExchange(&g_vslots[i].rumbleDirty, 1);
-    }
-}
-
-void Xv_SetOverlayInputCapture(bool active) {
-    InterlockedExchange(&g_overlayCapture, active ? 1 : 0);
-    if (!active) {
-        InterlockedExchange(&g_overlayButtons, 0);
-        InterlockedExchange(&g_overlayThumbLX, 0);
-        InterlockedExchange(&g_overlaySeenMs, 0);
-    }
-}
-
-bool Xv_PollOverlayInput(u16& outButtons, short& outThumbLX) {
-    outButtons = 0u;
-    outThumbLX = 0;
-    bool gotAny = false;
-
-    const DWORD nowMs = AnyLink_NowMs();
-    const DWORD seenMs = static_cast<DWORD>(InterlockedCompareExchange(&g_overlaySeenMs, 0, 0));
-    if (seenMs != 0u && (nowMs - seenMs) <= 80u) {
-        outButtons = static_cast<u16>(InterlockedCompareExchange(&g_overlayButtons, 0, 0) & 0xFFFF);
-        outThumbLX = static_cast<short>(InterlockedCompareExchange(&g_overlayThumbLX, 0, 0));
-        gotAny = true;
-    }
-
-    // Sondeo directo de mandos fisicos originales (0..3) si el titulo/dash no
-    // llamo a XamInputGetState recientemente (o para sumar ambos origenes).
-    XamInputGetState_t probeFn = g_origGetState ? g_origGetState : g_pfnGetState;
-    if (probeFn) {
-        for (DWORD u = 0u; u < 4u; ++u) {
-            XINPUT_STATE st;
-            memset(&st, 0, sizeof(st));
-            DWORD rc = ERROR_DEVICE_NOT_CONNECTED;
-            __try {
-                rc = probeFn(u, 0u, &st);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                rc = ERROR_DEVICE_NOT_CONNECTED;
-            }
-            if (rc == ERROR_SUCCESS && !StateLooksInactive(st)) {
-                outButtons |= static_cast<u16>(st.Gamepad.wButtons);
-                if (st.Gamepad.sThumbLX < -12000 || st.Gamepad.sThumbLX > 12000) {
-                    outThumbLX = static_cast<short>(st.Gamepad.sThumbLX);
-                }
-                gotAny = true;
-            }
-        }
-    }
-
-    // Sumar todos los mandos virtuales activos (USB/BT/BLE/AmpJack) directamente.
-    for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) == 0) continue;
-        HidPadState pad;
-        if (GetSourcePadState(i, pad)) {
-            outButtons |= static_cast<u16>(pad.buttons & 0xFFFFu);
-            const short lx = ApplyDeadzone(pad.leftX, kStickDeadzone);
-            if (lx < -12000 || lx > 12000) {
-                outThumbLX = lx;
-            }
-            gotAny = true;
-        }
-    }
-    return gotAny;
-}
-
-#else // !_XBOX
-
-bool Xv_Initialize() { return false; }
-void Xv_Shutdown() {}
-void Xv_Tick() {}
-bool Xv_IsActive() { return false; }
-bool Xv_IsAvailable() { return false; }
-bool Xv_IsEnabled() { return false; }
-void Xv_SetEnabled(bool) {}
-void Xv_SetXbox1ModeEnabled(bool) {}
-void Xv_OnTitleChanged() {}
-u8 Xv_GetUserIndex() { return 0xFF; }
-u8 Xv_GetPlayerForSource(u8, u8) { return 0xFF; }
-bool Xv_GetSlotUidAndCtx(u8, u8, u32*, u32*) { return false; }
-int Xv_CallXamBind(u32, u32, u8, u8, u8* outUser) { if (outUser) *outUser = 0xFFu; return -1; }
-u8 Xv_GetActiveMask() { return 0; }
-u32 Xv_GetActiveCount() { return 0; }
-u16 Xv_GetLeftMotor() { return 0; }
-u16 Xv_GetRightMotor() { return 0; }
-void Xv_TestVibration(u16, u16, u32) {}
-void Xv_SetOverlayInputCapture(bool) {}
-bool Xv_PollOverlayInput(u16& outButtons, short& outThumbLX) { outButtons = 0u; outThumbLX = 0; return false; }
-
-#endif

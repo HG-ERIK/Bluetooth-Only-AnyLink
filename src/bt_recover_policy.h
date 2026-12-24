@@ -47,13 +47,6 @@ static inline bool BtRecover_ReenumDetected(uint32_t attachGenBefore, uint32_t a
     return attachGenAfter != attachGenBefore;
 }
 
-static inline bool BtRecover_KeepWaitingReenum(uint32_t attachGenBefore,
-                                               uint32_t attachGenAfter,
-                                               uint32_t elapsedMs) {
-    if (BtRecover_ReenumDetected(attachGenBefore, attachGenAfter)) return false;
-    return elapsedMs < BT_RECOVER_REENUM_WAIT_MS;
-}
-
 struct BtRecoverResetPolicy {
     // Ciclos 2/3 y 3/3 re-localizan el PortNode actual pasivamente
     // (RootHub -> PortNode) antes de resetear: nunca reutilizan a ciegas un

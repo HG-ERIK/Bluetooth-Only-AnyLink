@@ -29,6 +29,8 @@ static const u8  LE_SUBEVT_REMOTE_FEATURES      = 0x04u;
 static const u8  LE_SUBEVT_ENH_CONN_COMPLETE    = 0x0Au;
 
 static const u16 HCI_OP_LE_CONNECTION_UPDATE    = 0x2013u;
+static const u16 HCI_OP_LE_PARAM_REQUEST_REPLY  = 0x2020u;
+static const u8  LE_SUBEVT_PARAM_REQUEST        = 0x06u;
 
 static const u16 L2CAP_CID_ATT = 0x0004u;
 static const u16 L2CAP_CID_LE_SIGNALING = 0x0005u;
@@ -544,10 +546,6 @@ bool BleHogp_ConsumeNewBond(u8 addr[6], u8 bond[kBleBondLen]) {
     return true;
 }
 
-void BleHogp_SetLocalAddress(const u8 addr[6]) {
-    if (addr) memcpy(g_localAddr, addr, 6);
-}
-
 void BleHogp_Reset() {
     g_state = BLE_IDLE;
     g_handle = 0;
@@ -826,6 +824,17 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
         HandleConnectionComplete(evt, len, true);
         return true;
     }
+    if (sub == LE_SUBEVT_PARAM_REQUEST && len >= 13u) {
+        // Left unanswered, the link ends 40 s later with reason 0x22.
+        if ((BleReadLe16(evt + 3) & 0x0FFFu) != g_handle) return false;
+        u8 reply[14];
+        memset(reply, 0, sizeof(reply));
+        memcpy(reply, evt + 3, 10); // handle, interval min and max, latency, timeout
+        g_sendCmd(HCI_OP_LE_PARAM_REQUEST_REPLY, reply, sizeof(reply));
+        LogInfo("[BLE] Timing request %u-%u from the link layer accepted.",
+                static_cast<unsigned>(BleReadLe16(evt + 5)), static_cast<unsigned>(BleReadLe16(evt + 7)));
+        return true;
+    }
     if ((sub == LE_SUBEVT_CONN_UPDATE_COMPLETE || sub == LE_SUBEVT_REMOTE_FEATURES) && len >= 6u) {
         const u16 handle = static_cast<u16>((static_cast<u16>(evt[4]) |
                             (static_cast<u16>(evt[5]) << 8)) & 0x0FFFu);
@@ -940,8 +949,8 @@ void BleHogp_SetRumble(u16 left, u16 right) {
     rep[0] = 0x03u;
     rep[1] = 0x00u;
     rep[2] = 0x00u;
-    rep[3] = static_cast<u8>((static_cast<u32>(left) * 100u) / 255u);
-    rep[4] = static_cast<u8>((static_cast<u32>(right) * 100u) / 255u);
+    rep[3] = static_cast<u8>((static_cast<u32>(left) * 100u) / 65535u);
+    rep[4] = static_cast<u8>((static_cast<u32>(right) * 100u) / 65535u);
     rep[5] = 0xFFu;
     rep[6] = 0x00u;
     rep[7] = 0x00u;

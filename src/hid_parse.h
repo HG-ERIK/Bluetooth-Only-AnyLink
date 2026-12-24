@@ -202,14 +202,10 @@ bool Hid_DecodeXiaomiBt(const u8* report, u16 len, HidPadState& pad);
 
 // Decodificadores de familia usados tambien por el camino BLE/HOGP.
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad);
-bool DecodeXboxGip(const u8* report, u16 len, HidPadState& pad);
-bool DecodeXboxXid(const u8* report, u16 len, HidPadState& pad);
-bool DecodeWiiRemote(const u8* report, u16 len, HidPadState& pad);
 // Flydigi Vader/Apex: reporte propietario de 32 bytes (USB) y reporte BLE de
 // 15 bytes. El reporte BLE tambien se usa como respaldo para el modo Bluetooth.
 bool DecodeFlydigiBle(const u8* report, u16 len, HidPadState& pad);
 // Steam Controller: reporte vendor de 64 bytes (USB/dongle o reconstruido BLE).
-bool DecodeSteamControllerReport(const u8* report, u16 len, HidPadState& pad);
 
 // Steam Controller BLE (HOGP): reensambla segmentos de 18 bytes (report ID 0x03)
 // y decodifica el estado BLE incremental (chunks opcionales por mascara).
@@ -224,10 +220,6 @@ struct SteamBleState {
 bool SteamBle_HandleReport(SteamBleState& st, const u8* report, u16 len, HidPadState& pad);
 // Codificacion del hat: 0 = DS4 oficial (0..7 + 8 neutral), 1 = clones (0 neutral, 1..8).
 u8 Hid_HatBase(const HidDeviceInfo& info);
-bool Hid_DecodeKeyboard(const HidDeviceInfo& info, const u8* report, u16 len,
-                        HidKeyboardState& kb);
-bool Hid_DecodeMouse(const HidDeviceInfo& info, const u8* report, u16 len,
-                     HidMouseState& ms);
 
 // Etiqueta legible del tipo de dispositivo.
 const char* Hid_KindName(u8 kind);
@@ -243,7 +235,6 @@ bool Hid_IsKnownGipController(u16 vid, u16 pid);
 // interfaz XInput nativa (FANTECH REVOLVER II WGP12, iPega PG-9218, etc.).
 // Solo se usa para interfaces HID; el mando 360 real sigue siendo nativo.
 bool Hid_IsXbox360HidPad(u16 vid, u16 pid);
-u8 Hid_DetectFamily(u16 vid, u16 pid);
 
 // Salida LED/rumble compatible PS3 (SET_REPORT 0x01, 48 bytes). Ademas de la
 // familia PS3, el dongle RF PowerA 1427441-01 (20D6:576D) responde a ese

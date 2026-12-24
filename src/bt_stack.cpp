@@ -1,7 +1,6 @@
 #include "bt_stack.h"
 #include "anylink_time.h"
 #include "logger.h"
-#include "lang.h"
 #include "ble_link.h"
 #include "ble_hogp.h"
 #include "bt_scan_policy.h"
@@ -11,9 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#ifdef _XBOX
 #include <xtl.h>
-#endif
 
 // Validación estática de cabeceras wire Little-Endian (C++03)
 typedef char assert_acl_hdr_size[(sizeof(HciAclHeader) == 4u) ? 1 : -1];
@@ -22,36 +19,23 @@ typedef char assert_l2cap_sig_size[(sizeof(L2capSigHeader) == 4u) ? 1 : -1];
 typedef char assert_l2cap_creq_size[(sizeof(L2capConnReq) == 4u) ? 1 : -1];
 typedef char assert_l2cap_crsp_size[(sizeof(L2capConnRsp) == 8u) ? 1 : -1];
 
-#ifndef _XBOX
-// En builds host (pruebas unitarias) no existe el driver USB-HCI.
-u32 BtDriver_GetAclBadCount() { return 0u; }
-int BtDriver_IsScanActive() { return 0; }
-#else
 extern u32 BtDriver_GetAclBadCount();
 extern int BtDriver_IsScanActive();
-#endif
 
 namespace {
 static const u32 kBtConnectTimeoutMs = 20000u;
 static u8 g_creditRecoveryLogs = 0;
-static BtStack* g_activeStackForHfp = NULL;
-
-static bool HfpSendRfcommBridge(const u8* payload, u16 len) {
-    if (!g_activeStackForHfp) {
-        return false;
-    }
-    return g_activeStackForHfp->SendRfcommL2capPayload(payload, len);
-}
+static BtStack* g_activeStack = NULL;
 
 static bool HidSendL2capDataBridge(u16 aclHandle, u16 remoteCid, const u8* payload, u16 len) {
-    return g_activeStackForHfp
-        ? g_activeStackForHfp->SendL2capDataOnHandle(aclHandle, remoteCid, payload, len)
+    return g_activeStack
+        ? g_activeStack->SendL2capDataOnHandle(aclHandle, remoteCid, payload, len)
         : false;
 }
 
 static bool BleSendL2capBridge(u16 aclHandle, u16 cid, const u8* payload, u16 len) {
-    return g_activeStackForHfp
-        ? g_activeStackForHfp->SendL2capDataOnHandle(aclHandle, cid, payload, len)
+    return g_activeStack
+        ? g_activeStack->SendL2capDataOnHandle(aclHandle, cid, payload, len)
         : false;
 }
 
@@ -131,38 +115,38 @@ static bool TryBleConnectXbox(bool radioBusy) {
 }
 
 static bool HidSendL2capConnReqBridge(u16 aclHandle, u16 psm, u16 scid) {
-    return g_activeStackForHfp
-        ? g_activeStackForHfp->SendL2capConnReqOnHandle(aclHandle, psm, scid)
+    return g_activeStack
+        ? g_activeStack->SendL2capConnReqOnHandle(aclHandle, psm, scid)
         : false;
 }
 
 static bool HidSendL2capConnRspBridge(u16 aclHandle, u8 sigId, u16 dcid, u16 scid, u16 result, u16 status) {
-    return g_activeStackForHfp
-        ? g_activeStackForHfp->SendL2capConnRspOnHandle(aclHandle, sigId, dcid, scid, result, status)
+    return g_activeStack
+        ? g_activeStack->SendL2capConnRspOnHandle(aclHandle, sigId, dcid, scid, result, status)
         : false;
 }
 
 static bool HidSendL2capConfigReqBridge(u16 aclHandle, u16 dcid, bool includeMtu) {
-    return g_activeStackForHfp
-        ? g_activeStackForHfp->SendL2capConfigReqOnHandle(aclHandle, dcid, includeMtu)
+    return g_activeStack
+        ? g_activeStack->SendL2capConfigReqOnHandle(aclHandle, dcid, includeMtu)
         : false;
 }
 
 static bool HidSendL2capConfigRspBridge(u16 aclHandle, u8 sigId, u16 remoteCid) {
-    return g_activeStackForHfp
-        ? g_activeStackForHfp->SendL2capConfigRspOnHandle(aclHandle, sigId, remoteCid)
+    return g_activeStack
+        ? g_activeStack->SendL2capConfigRspOnHandle(aclHandle, sigId, remoteCid)
         : false;
 }
 
 static bool HidDisconnectAclBridge(u16 aclHandle) {
-    return g_activeStackForHfp
-        ? g_activeStackForHfp->DisconnectAclHandle(aclHandle)
+    return g_activeStack
+        ? g_activeStack->DisconnectAclHandle(aclHandle)
         : false;
 }
 
 static bool HidRequestAuthBridge(u16 aclHandle) {
-    return g_activeStackForHfp
-        ? g_activeStackForHfp->RequestAuthOnHandle(aclHandle)
+    return g_activeStack
+        ? g_activeStack->RequestAuthOnHandle(aclHandle)
         : false;
 }
 
@@ -239,13 +223,12 @@ BtStack::BtStack() {
     memset(m_newLinkKeyRing, 0, sizeof(m_newLinkKeyRing));
     m_newLinkKeyHead    = 0u;
     m_newLinkKeyTail    = 0u;
-    m_audioProfileMode  = 0;
     m_bleEnabled        = false;
     m_bleRetryMs        = 0u;
     m_bleScanActiveMs   = 0u;
     m_brInquiryActive   = false;
     m_lastDiagBadAcl    = 0u;
-    g_activeStackForHfp = this;
+    g_activeStack = this;
     ResetHidState();
     Reset();
 }
@@ -271,7 +254,6 @@ void BtStack::Reset() {
     m_sdpInDcid                = 0;
     m_avdtpSigDcid             = 0;
     m_avdtpMediaDcid           = 0;
-    m_rfcommDcid               = 0;
     m_sdpLocalConf             = false;
     m_sdpRemoteConf            = false;
     m_sdpOpen                  = false;
@@ -283,16 +265,11 @@ void BtStack::Reset() {
     m_mediaLocalConf           = false;
     m_mediaRemoteConf          = false;
     m_mediaOpen                = false;
-    m_rfcommLocalConf          = false;
-    m_rfcommRemoteConf         = false;
-    m_rfcommOpen               = false;
-    m_rfcommRequested          = false;
     m_avdtpRequested           = false;
     m_authPendingForL2cap      = false;
     m_streamActive             = false;
     m_hidDetected              = false;
     m_hidNoticeLogged          = false;
-    m_hfp.Reset();
     m_inFlightAclPackets       = 0;
     m_remoteMediaMtu           = 672u;
     m_creditWaitMs             = 0;
@@ -500,12 +477,7 @@ bool BtStack::CanSendMediaPacket() const {
 
 void BtStack::BindTransport(const BtStackTransport& transport) {
     m_transport = transport;
-    g_activeStackForHfp = this;
-    BtHfpCallbacks hfpCb;
-    hfpCb.sendHciCmd      = transport.sendHciCmd;
-    hfpCb.sendRfcommL2cap = HfpSendRfcommBridge;
-    m_hfp.BindCallbacks(hfpCb);
-
+    g_activeStack = this;
     BtHidTransport hidTr;
     hidTr.sendL2capData      = HidSendL2capDataBridge;
     hidTr.sendL2capConnReq   = HidSendL2capConnReqBridge;
@@ -543,61 +515,12 @@ void BtStack::SetBleEnabled(bool enabled) {
     }
 }
 
-bool BtStack::SendRfcommL2capPayload(const u8* payload, u16 len) {
-    if (m_rfcommDcid == 0u || !payload || len == 0u) {
-        return false;
-    }
-    return SendL2capData(m_rfcommDcid, payload, len);
-}
-
-void BtStack::SetAudioProfileMode(int mode) {
-    int normalized = (mode == 1) ? 1 : 0;
-    if (m_audioProfileMode == normalized) {
-        return;
-    }
-    m_audioProfileMode = normalized;
-    LogInfo("[BT-AUDIO] Modo de perfil cambiado a: %s",
-            (m_audioProfileMode == 1) ? "HFP/SCO Voz + Mic (8 kHz)" : "A2DP Estereo (48 kHz)");
-
-    if (m_aclHandle == 0u) {
-        return;
-    }
-
-    if (m_audioProfileMode == 1) {
-        // Suspender A2DP suavemente y abrir HFP/RFCOMM + SCO
-        if (m_streamActive && m_remoteSeid != 0u && m_avdtpSigDcid != 0u) {
-            u8 acpSeidParam = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
-            SendAvdtpCommand(AVDTP_SIG_SUSPEND, &acpSeidParam, 1u);
-            m_streamActive = false;
-            m_avdtpStage   = AVDTP_STAGE_SUSPENDED;
-        }
-        m_hfp.Begin(m_aclHandle, m_target.bdAddr);
-        if (m_rfcommOpen && m_rfcommDcid != 0u) {
-            m_hfp.OnL2capReady();
-        } else if (!m_rfcommRequested) {
-            m_rfcommRequested = true;
-            SendL2capConnReq(L2CAP_PSM_RFCOMM, L2CAP_SCID_RFCOMM);
-        }
-    } else {
-        // Cerrar SCO y reanudar A2DP
-        m_hfp.DisconnectSco();
-        m_hfp.Reset();
-        if (m_avdtpMediaDcid != 0u && m_remoteSeid != 0u && !m_streamActive) {
-            m_avdtpStage = AVDTP_STAGE_WAIT_START;
-            u8 acpSeidParam = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
-            SendAvdtpCommand(AVDTP_SIG_START, &acpSeidParam, 1u);
-        }
-    }
-}
-
 bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
     if (!m_transport.sendHciCmd) {
         return false;
     }
 
-#ifdef _XBOX
     __try {
-#endif
         // Guard anti HCI_Create_Connection duplicado: si el MAC destino ya
         // tiene ACL/AVDTP activo (o HID conectado/pendiente) jamas se llama a
         // CancelOrDisconnect()/Reset(); el stream en curso sigue intacto.
@@ -655,7 +578,7 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             if (!BtHid_HasFreeSlot()) {
                 LogError("[BT-HID] Limite de mandos Bluetooth alcanzado [%s].", dev.macStr);
                 if (manual) {
-                    ShowConsoleNotification(LT(LT_BT_LIMIT));
+                    ShowConsoleNotification(L"AnyLink 360: Bluetooth controller limit reached");
                 }
                 return false;
             }
@@ -691,7 +614,7 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
                 m_hidPendingConnect = false;
                 LogError("[BT-HID] Fallo enviando HCI_Create_Connection para [%s].", dev.macStr);
                 if (manual) {
-                    ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
+                    ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
                 }
                 return false;
             }
@@ -734,17 +657,15 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             LogError("[BT-ACL] Fallo enviando HCI_Create_Connection para [%s].", m_target.macStr);
             m_state = BT_CONN_FAILED;
             if (m_manualConnect) {
-                ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
+                ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
             }
             return false;
         }
         return true;
-#ifdef _XBOX
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         m_state = BT_CONN_FAILED;
         return false;
     }
-#endif
 }
 
 void BtStack::CancelOrDisconnect() {
@@ -752,9 +673,7 @@ void BtStack::CancelOrDisconnect() {
         Reset();
         return;
     }
-#ifdef _XBOX
     __try {
-#endif
         if (m_aclHandle != 0) {
             u8 params[3];
             u16 hLe = BT_LE16(m_aclHandle);
@@ -763,11 +682,9 @@ void BtStack::CancelOrDisconnect() {
             m_transport.sendHciCmd(HCI_OP_DISCONNECT, params, sizeof(params));
         }
         Reset();
-#ifdef _XBOX
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Reset();
     }
-#endif
 }
 
 void BtStack::StopStreamOnError(const char* reason) {
@@ -1075,13 +992,6 @@ void BtStack::CheckChannelsReady() {
         u8 acpSeidParam = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
         SendAvdtpCommand(AVDTP_SIG_START, &acpSeidParam, 1);
     }
-
-    if (m_rfcommLocalConf && m_rfcommRemoteConf && !m_rfcommOpen) {
-        m_rfcommOpen = true;
-        LogInfo("[BT-L2CAP] L2CAP RFCOMM OK (PSM=0x0003 | dcid=0x%04X).",
-                static_cast<unsigned>(m_rfcommDcid));
-        m_hfp.OnL2capReady();
-    }
 }
 
 void BtStack::OnHciEvent(const u8* evt, u16 len) {
@@ -1089,9 +999,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
         return;
     }
 
-#ifdef _XBOX
     __try {
-#endif
         const u8 code = evt[0];
 
         // BLE HOGP: consumir primero los eventos de la conexion LE propia
@@ -1104,7 +1012,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
         if (m_bleEnabled && code == 0x3Eu) {
             BleLink_OnHciEvent(evt, len);
             const bool radioBusy = m_brInquiryActive || m_streamActive ||
-                                   m_hfp.IsScoConnected() || IsAudioBusy() || m_hidPendingConnect;
+                                   IsAudioBusy() || m_hidPendingConnect;
             TryBleConnectXbox(radioBusy);
             return;
         }
@@ -1126,7 +1034,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                              static_cast<unsigned>(status), m_target.macStr);
                     m_state = BT_CONN_FAILED;
                     if (m_manualConnect) {
-                        ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
+                        ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
                     }
                 }
             }
@@ -1377,13 +1285,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                             inPeripheral ? "MASTER" : "SLAVE");
                     m_transport.sendHciCmd(HCI_OP_ACCEPT_CONN_REQ, acceptParams, sizeof(acceptParams));
                 }
-            } else if (linkType == 0x00u || linkType == 0x02u) {
-                m_hfp.OnConnRequestSco(evt, len);
-            }
-        } else if (code == HCI_EVT_SYNC_CONN_COMPLETE && len >= 19) {
-            m_hfp.OnSyncConnComplete(evt, len);
-            if (m_hfp.IsScoConnected()) {
-                m_state = BT_CONN_HFP_ACTIVE;
             }
         } else if (code == HCI_EVT_CONN_COMPLETE && len >= 13) {
             u8  status   = evt[2];
@@ -1428,7 +1329,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                             // Page Timeout (0x04) es normal en reconexion silenciosa:
                             // no se muestra aviso para no interferir con el dashboard.
                             if (status != 0x04u) {
-                                ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
+                                ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
                             }
                         }
                     }
@@ -1564,7 +1465,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                                         static_cast<unsigned>(handle), m_aclPeerMac,
                                         static_cast<unsigned>(cod));
                                 if (m_manualConnect) {
-                                    ShowConsoleNotification(LT(LT_BT_ACL_OK));
+                                    ShowConsoleNotification(L"AnyLink 360: Bluetooth device connected");
                                 }
                                 SendL2capConnReq(L2CAP_PSM_AVDTP, L2CAP_SCID_AVDTP_SIG);
                             }
@@ -1591,8 +1492,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                             if (pendingTarget) {
                                 m_state = BT_CONN_FAILED;
                                 if (m_manualConnect) {
-                                    ShowConsoleNotification(LT(status == 0x04u ? LT_BT_TIMEOUT
-                                                                               : LT_BT_ERROR_GENERIC));
+                                    ShowConsoleNotification(status == 0x04u ? L"AnyLink 360: the Bluetooth device does not answer" : L"AnyLink 360: Bluetooth error");
                                 }
                             }
                         }
@@ -1620,19 +1520,12 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 BtHid_OnAclDisconnected(handle);
             } else if (handle == m_aclHandle && m_aclHandle != 0) {
                 Reset();
-                ShowConsoleNotification(LT(LT_BT_DEVICE_DISCONNECTED));
-            } else {
-                m_hfp.OnDisconnectHandle(handle);
-                if (m_state == BT_CONN_HFP_ACTIVE && !m_hfp.IsScoConnected() && m_audioProfileMode == 1) {
-                    SetAudioProfileMode(0);
-                }
+                ShowConsoleNotification(L"AnyLink 360: Bluetooth device disconnected");
             }
         }
-#ifdef _XBOX
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         m_state = BT_CONN_FAILED;
     }
-#endif
 }
 
 void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
@@ -1695,7 +1588,7 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
             const DWORD nowRejMs = AnyLink_NowMs();
             const bool repeatedUnknown =
                 (psm != L2CAP_PSM_SDP && psm != L2CAP_PSM_AVDTP &&
-                 psm != L2CAP_PSM_RFCOMM && psm != L2CAP_PSM_HID_CTRL &&
+                 psm != L2CAP_PSM_HID_CTRL &&
                  psm != L2CAP_PSM_HID_INTR &&
                  psm == s_lastRejectPsm && (nowRejMs - s_lastRejectMs) < 5000u);
             if (!repeatedUnknown) {
@@ -1725,15 +1618,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                 } else {
                     SendL2capConnRsp(sig->id, 0x0000u, remoteScid, 0x0004u, 0x0000u);
                 }
-            } else if (psm == L2CAP_PSM_RFCOMM && m_rfcommDcid == 0) {
-                m_rfcommDcid       = remoteScid;
-                m_rfcommLocalConf  = false;
-                m_rfcommRemoteConf = false;
-                if (m_hfp.GetState() == HFP_IDLE) {
-                    m_hfp.Begin(m_aclHandle, m_target.bdAddr);
-                }
-                SendL2capConnRsp(sig->id, L2CAP_SCID_RFCOMM, remoteScid, 0x0000u, 0x0000u);
-                SendL2capConfigReq(m_rfcommDcid, true);
             } else if (psm == L2CAP_PSM_HID_CTRL || psm == L2CAP_PSM_HID_INTR) {
                 if (!m_streamActive && m_aclHandle != 0u && BtHid_HasFreeSlot()) {
                     PromoteActiveAclToHid(m_aclHandle, sigData + off,
@@ -1778,10 +1662,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                     m_avdtpMediaDcid = dcid;
                     LogInfo("[BT-L2CAP] AVDTP Media ConnRsp OK (dcid=0x%04X).", static_cast<unsigned>(dcid));
                     SendL2capConfigReq(dcid, true);
-                } else if (scid == L2CAP_SCID_RFCOMM) {
-                    m_rfcommDcid = dcid;
-                    LogInfo("[BT-L2CAP] RFCOMM ConnRsp OK (dcid=0x%04X).", static_cast<unsigned>(dcid));
-                    SendL2capConfigReq(dcid, true);
                 }
             } else if (result == 0x0003u) {
                 LogInfo("[BT-L2CAP] Security Block SCID=0x%04X -> Auth ACL...",
@@ -1806,12 +1686,9 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                     m_avdtpRequested = true;
                     m_state = BT_CONN_L2CAP_AVDTP_OPENING;
                     SendL2capConnReq(L2CAP_PSM_AVDTP, L2CAP_SCID_AVDTP_SIG);
-                } else if (scid == L2CAP_SCID_RFCOMM) {
-                    LogInfo("[BT-HFP] Auricular rechazo L2CAP RFCOMM -> degradando limpiamente a A2DP.");
-                    SetAudioProfileMode(0);
                 } else {
                     m_state = BT_CONN_FAILED;
-                    ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
+                    ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
                 }
             }
         } else if (sig->code == L2CAP_SIG_CONF_REQ && cmdLen >= sizeof(L2capConfigReq)) {
@@ -1823,7 +1700,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
             else if (localCid == L2CAP_SCID_SDP_IN) remoteCid = m_sdpInDcid;
             else if (localCid == L2CAP_SCID_AVDTP_SIG) remoteCid = m_avdtpSigDcid;
             else if (localCid == L2CAP_SCID_AVDTP_MEDIA) remoteCid = m_avdtpMediaDcid;
-            else if (localCid == L2CAP_SCID_RFCOMM) remoteCid = m_rfcommDcid;
 
             if (cmdLen > sizeof(L2capConfigReq)) {
                 u16 optOff = static_cast<u16>(sizeof(L2capConfigReq));
@@ -1853,7 +1729,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                     else if (localCid == L2CAP_SCID_SDP_IN) m_sdpInRemoteConf = true;
                     else if (localCid == L2CAP_SCID_AVDTP_SIG) m_avdtpSigRemoteConf = true;
                     else if (localCid == L2CAP_SCID_AVDTP_MEDIA) m_mediaRemoteConf = true;
-                    else if (localCid == L2CAP_SCID_RFCOMM) m_rfcommRemoteConf = true;
                     CheckChannelsReady();
                 }
             }
@@ -1866,7 +1741,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                 else if (scid == L2CAP_SCID_SDP_IN) m_sdpInLocalConf = true;
                 else if (scid == L2CAP_SCID_AVDTP_SIG) m_avdtpSigLocalConf = true;
                 else if (scid == L2CAP_SCID_AVDTP_MEDIA) m_mediaLocalConf = true;
-                else if (scid == L2CAP_SCID_RFCOMM) m_rfcommLocalConf = true;
                 CheckChannelsReady();
             } else if (result == 0x0001u) {
                 u16 targetDcid = 0;
@@ -1874,7 +1748,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                 else if (scid == L2CAP_SCID_AVDTP_SIG) targetDcid = m_avdtpSigDcid;
                 else if (scid == L2CAP_SCID_SDP_IN) targetDcid = m_sdpInDcid;
                 else if (scid == L2CAP_SCID_SDP) targetDcid = m_sdpDcid;
-                else if (scid == L2CAP_SCID_RFCOMM) targetDcid = m_rfcommDcid;
                 if (targetDcid != 0) {
                     SendL2capConfigReq(targetDcid, false);
                 }
@@ -1892,16 +1765,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                 m_sdpInDcid       = 0;
                 m_sdpInLocalConf  = false;
                 m_sdpInRemoteConf = false;
-            } else if (dcid == L2CAP_SCID_RFCOMM) {
-                m_rfcommDcid       = 0;
-                m_rfcommLocalConf  = false;
-                m_rfcommRemoteConf = false;
-                m_rfcommOpen       = false;
-                m_rfcommRequested  = false;
-                if (m_audioProfileMode == 1) {
-                    LogInfo("[BT-HFP] Canal RFCOMM cerrado -> degradando limpiamente a A2DP.");
-                    SetAudioProfileMode(0);
-                }
             } else if (dcid == L2CAP_SCID_AVDTP_MEDIA || dcid == L2CAP_SCID_AVDTP_SIG) {
                 m_streamActive = false;
                 m_avdtpStage   = AVDTP_STAGE_NONE;
@@ -1942,7 +1805,7 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                     m_state     = BT_CONN_AVDTP_SIGNALING;
                     m_elapsedMs = 0u;
                 }
-                ShowConsoleNotification(LT(LT_BT_AUDIO_CLOSED));
+                ShowConsoleNotification(L"AnyLink 360: Bluetooth sound off");
             }
         } else if (sig->code == L2CAP_SIG_CMD_REJECT && cmdLen >= 2u) {
             u16 reason = BT_READ_LE16(body);
@@ -2135,7 +1998,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
                 m_rtpSeqNum    = 1u;
                 m_rtpTimestamp = 0u;
                 LogInfo("[BT-AVDTP] Start remoto aceptado -> Stream ACTIVO!");
-                ShowConsoleNotification(LT(LT_BT_AUDIO_ACTIVE));
+                ShowConsoleNotification(L"AnyLink 360: Bluetooth sound on");
             }
         } else {
             SendAvdtpResponse(txLabel, AVDTP_MSG_RESPONSE_ACCEPT, sigId, NULL, 0);
@@ -2163,7 +2026,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
                  static_cast<unsigned>(sigId), static_cast<unsigned>(errCode));
         m_state        = BT_CONN_FAILED;
         m_streamActive = false;
-        ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
+        ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
         return;
     }
 
@@ -2185,7 +2048,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
         if (chosenSeid == 0u) {
             LogError("[BT-AVDTP] Discover sin endpoint Audio Sink valido.");
             m_state = BT_CONN_FAILED;
-            ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
+            ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
             return;
         }
         m_remoteSeid = chosenSeid;
@@ -2249,7 +2112,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
         if (!foundSbc) {
             LogError("[BT-AVDTP] El dispositivo no anuncio codec Audio SBC.");
             m_state = BT_CONN_FAILED;
-            ShowConsoleNotification(LT(LT_BT_ERROR_GENERIC));
+            ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
             return;
         }
 
@@ -2303,14 +2166,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
                 m_jointStereo ? "JointStereo" : "Stereo",
                 static_cast<unsigned>(m_bitpool),
                 m_target.macStr);
-        ShowConsoleNotification(LT(LT_BT_AUDIO_ACTIVE));
-        if (m_audioProfileMode == 1 && !m_rfcommRequested) {
-            // Si el usuario seleccionó modo HFP+Mic, conmutar ahora tras completar AVDTP
-            m_audioProfileMode = 0;
-            SetAudioProfileMode(1);
-        }
-    } else if (sigId == AVDTP_SIG_SUSPEND && m_avdtpStage == AVDTP_STAGE_SUSPENDED) {
-        LogInfo("[BT-AVDTP] Stream A2DP suspendido para canal de voz HFP/SCO.");
+        ShowConsoleNotification(L"AnyLink 360: Bluetooth sound on");
     }
 }
 
@@ -2330,8 +2186,6 @@ void BtStack::HandleL2capPdu(const u8* pdu, u16 pduLen) {
         HandleSdpRequest(pdu + sizeof(L2capHeader), l2Len);
     } else if (cid == L2CAP_SCID_AVDTP_SIG) {
         HandleAvdtpSignaling(pdu + sizeof(L2capHeader), l2Len);
-    } else if (cid == L2CAP_SCID_RFCOMM) {
-        m_hfp.OnRfcommPacket(pdu + sizeof(L2capHeader), l2Len);
     }
 }
 
@@ -2357,9 +2211,7 @@ void BtStack::OnAclPacket(const u8* data, u16 len) {
         return;
     }
 
-#ifdef _XBOX
     __try {
-#endif
         const HciAclHeader* acl = reinterpret_cast<const HciAclHeader*>(data);
         u16 handleFlags = BT_LE16(acl->handleFlagsLe);
         u16 handle      = handleFlags & 0x0FFFu;
@@ -2473,13 +2325,11 @@ void BtStack::OnAclPacket(const u8* data, u16 len) {
             m_aclReasmLen    = 0;
             m_aclExpectedLen = 0;
         }
-#ifdef _XBOX
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         m_aclReasmLen    = 0;
         m_aclExpectedLen = 0;
         m_state          = BT_CONN_FAILED;
     }
-#endif
 }
 
 bool BtStack::SendA2dpMediaPacket(const u8* sbcFrames, u16 sbcBytes, u8 frameCount, u32 pcmSamples) {
@@ -2520,7 +2370,7 @@ void BtStack::Tick(u32 elapsedMs) {
     if (m_bleEnabled) {
         const bool hogpActive = BleHogp_IsConnecting() || BleHogp_IsPadReady();
         const bool radioBusy = BtScanPolicy::RadioBusy(
-            hogpActive, m_streamActive, m_brInquiryActive, m_hfp.IsScoConnected(),
+            hogpActive, m_streamActive, m_brInquiryActive, false,
             IsAudioBusy(), m_hidPendingConnect);
         if (radioBusy) {
             // No competir con A2DP/AVDTP/HFP, Inquiry BR/EDR ni paginas de
@@ -2543,7 +2393,7 @@ void BtStack::Tick(u32 elapsedMs) {
             m_bleRetryMs += elapsedMs;
             if (!BleHogp_IsReconnectSuppressed() &&
                 BtScanPolicy::ShouldStartBle(m_bleEnabled, hogpActive, m_streamActive,
-                                             m_brInquiryActive, m_hfp.IsScoConnected(),
+                                             m_brInquiryActive, false,
                                              IsAudioBusy(), m_hidPendingConnect,
                                              false, m_bleRetryMs)) {
                 m_bleRetryMs = 0u;
@@ -2560,12 +2410,6 @@ void BtStack::Tick(u32 elapsedMs) {
             m_hidPendingConnect = false;
             m_hidPendingMs      = 0u;
         }
-    }
-
-    m_hfp.Tick(elapsedMs);
-    if (m_hfp.ConsumeFallbackNeeded() && m_audioProfileMode == 1) {
-        ShowConsoleNotification(LT(LT_BT_HFP_FALLBACK));
-        SetAudioProfileMode(0);
     }
 
     // Recuperacion de creditos ACL. IMPORTANTE: debe ejecutarse tambien SIN
@@ -2625,6 +2469,6 @@ void BtStack::Tick(u32 elapsedMs) {
                  static_cast<int>(m_avdtpStage));
         CancelOrDisconnect();
         m_state = BT_CONN_FAILED;
-        ShowConsoleNotification(LT(LT_BT_TIMEOUT));
+        ShowConsoleNotification(L"AnyLink 360: the Bluetooth device does not answer");
     }
 }

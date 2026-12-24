@@ -45,14 +45,11 @@ public:
     void ResetReader(AudioReaderId reader);
 
     bool IsHookInstalled() const;
-    bool IsCaptureActive() const;
     void GetStats(AudioCaptureStats& outStats) const;
-    void GetLiveLevels(u16& outLeft, u16& outRight) const;
 
     // Frames estéreo actualmente en el anillo para el lector indicado.
     u32 GetBufferedFrames(AudioReaderId reader) const;
     u32 GetBufferedFrames() const;
 
     // Telemetría segura desde MainThread (registra 1 línea en log al primer frame real).
-    void PollTelemetry();
 };

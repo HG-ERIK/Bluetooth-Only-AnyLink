@@ -22,7 +22,6 @@ struct BleAdvInfo {
 bool Ble_ParseAdvData(const u8* data, u8 len, BleAdvInfo& out);
 
 // Parse de un LE Advertising Report (subevento 0x02) ya sin el byte 0x3E/len.
-bool Ble_ParseLeAdvertisingReport(const u8* evt, u16 len, BleAdvInfo& out);
 
 // ATT (little-endian).
 enum BleAttOp {
@@ -49,7 +48,6 @@ u16  BleReadLe16(const u8* p);
 void BleWriteLe16(u8* p, u16 v);
 
 size_t Ble_AttBuildMtuReq(u8* out, u16 mtu);
-size_t Ble_AttBuildReadByGroupType(u8* out, u16 start, u16 end, u16 uuid);
 size_t Ble_AttBuildReadByType(u8* out, u16 start, u16 end, u16 uuid);
 size_t Ble_AttBuildReadReq(u8* out, u16 handle);
 size_t Ble_AttBuildWriteReq(u8* out, u16 handle, const u8* value, u16 len);

@@ -79,14 +79,10 @@ struct BtChipsetOps {
 };
 
 extern const BtChipsetOps kBtChipsetRealtek;
-extern const BtChipsetOps kBtChipsetBroadcom;
 extern const BtChipsetOps kBtChipsetGenericQuirks;
-extern const BtChipsetOps kBtChipsetIntel;
-extern const BtChipsetOps kBtChipsetMediatek;
 
 // Selecciona modulo por deteccion (o por nombre de familia de dongle.ini).
 const BtChipsetOps* BtChipset_Select(const BtChipsetContext* ctx, const char* familyOverride);
-const BtChipsetOps* BtChipset_ByFamilyId(u8 familyId);
 
 // Helper comun para modulos: HCI_Reset + Read_Local_Version y llenado de post*.
 bool BtChipset_VerifyPostReset(BtChipsetContext* ctx);
@@ -94,6 +90,5 @@ bool BtChipset_VerifyPostReset(BtChipsetContext* ctx);
 // Helpers compartidos por modulos (definidos en bt_chipset.cpp).
 bool BtChipset_SendHciWait(BtChipsetContext* ctx, u16 opcode, const u8* params, u8 plen,
                            u8* evt, u16 evtCap, u16* evtLen, u32 timeoutMs);
-u8   BtChipset_EventStatus(const u8* evt, u16 len);
 u16  BtChipset_Le16(const u8* p);
 u32  BtChipset_Le32(const u8* p);

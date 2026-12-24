@@ -149,14 +149,12 @@ bool UsbFilter_ShouldClaim(
     u8 devClass,
     u8 ifClass, u8 ifSubClass, u8 ifProtocol, u8 ifNumber,
     bool genericMode,
-    bool keyboardMouse,
     bool isNotedAudio,
     bool usbdSecPatchActive) {
     const bool isXinput = (ifClass == 0xFFu && ifSubClass == 0x5Du && ifProtocol == 0x01u);
-    const bool isGip = false; // Handled exclusively by AmpJack GIP driver
     const bool isXid = (ifClass == 0x58u && ifSubClass == 0x42u);
 
-    if (vid == 0x045Eu && !isGip && !isXid && ifClass != 0x03u) {
+    if (vid == 0x045Eu && !isXid && ifClass != 0x03u) {
         return false; // Xbox 360/Kinect/Wi-Fi/XID no reconocido; HID y XID si pasan
     }
     // Apple USB-C/USB-A a 3.5 mm y DACs Apple: sus interfaces HID auxiliares
@@ -194,7 +192,7 @@ bool UsbFilter_ShouldClaim(
 
     if (devClass == 0x08u || ifClass == 0x08u) return false; // almacenamiento
     if (devClass == 0x09u || ifClass == 0x09u) return false; // hub
-    if (devClass == 0xEFu && !isXinput && !isGip && ifClass != 0x03u) return false; // composite IAD
+    if (devClass == 0xEFu && !isXinput && ifClass != 0x03u) return false; // composite IAD
     if (devClass == 0x01u || ifClass == 0x01u) return false; // audio USB
     if (ifClass == 0xE0u) return false; // Bluetooth HCI
     if (isNotedAudio && !(Hid_IsXbox360HidPad(vid, pid) && ifClass == 0x03u)) {
@@ -206,16 +204,16 @@ bool UsbFilter_ShouldClaim(
         // por cable, dongles oficiales, etc.). Solo reclamamos los dongles 2.4GHz
         // especificos y dongles compuestos IAD que el sistema nativo no sabe manejar.
         if (usbdSecPatchActive && !UsbFilter_Is24GHzDongle(vid, pid, devClass)) return false;
-    } else if (!isGip && !isXid) {
+    } else if (!isXid) {
         if (ifClass != 0x03u) return false; // solo HID
     }
 
-    if (!isXinput && !isGip && !isXid) {
+    if (!isXinput && !isXid) {
         if (x360HidPad) return true; // mando 360 por HID (receptor clon)
         const bool isKbm = ((ifSubClass == 0x01u || ifSubClass == 0x00u) &&
                             (ifProtocol == 0x01u || ifProtocol == 0x02u));
         if (isKbm) {
-            return keyboardMouse;
+            return false;
         }
         const bool known = UsbFilter_IsKnownGamepadVid(vid);
         if (!known && !genericMode) return false;

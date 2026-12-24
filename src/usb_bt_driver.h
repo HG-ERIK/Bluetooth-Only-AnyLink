@@ -3,34 +3,20 @@
 #include "bt_chipset_db.h"
 #include "usb_bt_detector.h"
 
-#ifdef _XBOX
 #include <xtl.h>
-#else
-typedef long LONG;
-typedef void* HANDLE;
-#endif
 
 class AudioCapture;
 
 // Conversión explícita PowerPC (Big-Endian) <-> Bus USB / HCI (Little-Endian)
 static inline u16 BT_LE16(u16 v) {
-#ifdef ANYLINK_HOST_TEST
-    // Host x86 es little-endian: no hay que invertir.
-    return v;
-#else
     return static_cast<u16>((v >> 8) | (v << 8));
-#endif
 }
 
 static inline u32 BT_LE32(u32 v) {
-#ifdef ANYLINK_HOST_TEST
-    return v;
-#else
     return ((v & 0x000000FFu) << 24) |
            ((v & 0x0000FF00u) << 8)  |
            ((v & 0x00FF0000u) >> 8)  |
            ((v & 0xFF000000u) >> 24);
-#endif
 }
 
 static inline u16 BT_READ_LE16(const u8* p) {
@@ -143,13 +129,6 @@ public:
     // Ruta de Apps\AnyLink 360 (para localizar firmware\*.bin de adaptadores
     // Realtek/Broadcom que requieren parche de arranque).
     void SetAppsDir(const char* appsDir);
-    // Re-verifica el firmware canonico desde el plugin (usado por el Manager tras
-    // instalar/subir firmware). Si hay adaptador esperando firmware, solicita un
-    // reintento inmediato y devuelve en outFoundPath la ruta exacta detectada.
-    bool ReloadFirmware(const char* hintAppsDir, char* outFoundPath, size_t outCap);
-    // Fallback avanzado de arranque en frio. Por defecto DESACTIVADO: no se
-    // tocan registros OHCI ni puertos de Wi-Fi/almacenamiento.
-    void SetOhciRescanEnabled(bool enabled);
     // BLE experimental (solo escaneo LE). Desactivado por defecto.
     void SetBleEnabled(bool enabled);
     // Calidad de audio A2DP: 0 = validada (bp38), 1 = HQ.
@@ -161,7 +140,6 @@ public:
     // bus mientras el logo de Xbox esta en pantalla.
     void SetBootGuard(bool enabled, unsigned int seconds);
     // Timeout configurable de comandos HCI (0 = automatico; 100..10000 ms).
-    void SetHciCommandTimeoutMs(unsigned int ms);
     bool IsBootGuardReady() const;
     // Pausa el trabajo BT durante un cambio de titulo: evita tocar el dongle
     // mientras Aurora arranca (causa HCI_Reset sin respuesta y cuelgue).
@@ -179,10 +157,8 @@ public:
     // Base Fase 2.3/2.4: inicia conexión ACL + PIN/SSP + canales L2CAP (SDP/AVDTP/RFCOMM-HFP).
     bool StartConnectDevice(const BtDiscoveredDevice& dev, bool manual = true);
     void DisconnectActiveDevice();
-    void DisconnectAllControllers();
     void DisconnectControllerByMac(const char* macStr);
     // Detiene A2DP/HFP antes de lanzar Aurora (evita pantalla negra con audio).
-    void StopAudioForExit();
     // Pausa A2DP y MEC durante una transicion de titulo (Manager -> Aurora)
     // manteniendo conectado el enlace ACL/AVDTP de los auriculares BT.
     void PauseAudioForTitleExit(unsigned int pauseMs);
@@ -195,39 +171,16 @@ public:
     void SetBleBond(const u8 bdAddr[6], const u8 bond[26]);
     bool ConsumeNewBleBond(u8 outBdAddr[6], u8 outBond[26]);
 
-    // Fase 2.4: Control de perfil A2DP (0) <-> HFP/SCO Voz+Mic (1)
-    void   SetAudioProfileMode(int mode);
-    int    GetAudioProfileMode() const;
-    bool   IsHfpActive() const;
-    bool   IsScoConnected() const;
-    u16    GetMicLevel() const;
-    size_t ReadMicPcm16(short* dst, size_t maxSamples);
-
-    void StartTestTone(u32 durationMs);
-    void SetTestToneEnabled(bool enable);
-    bool IsTestToneActive() const;
     bool IsStreamActive() const;
     int  GetConnectionState() const;
     void GetConnectedTargetMac(char* outMac, int outCap) const;
-    void GetConnectedTargetName(char* outName, int outCap) const;
-    void GetStreamTelemetry(
-        u32& outSent,
-        u32& outFailed,
-        u32& outSampleRate,
-        u32& outBitpool,
-        u32& outCredAvail,
-        u32& outCredMax
-    ) const;
-    void GetLastError(u32& outUsbdStatus, char* outText, int outCap) const;
 
-    bool IsDriverRegistered() const;
     bool IsAdapterConnected() const;
     bool IsAdapterReady() const;
     bool IsScanning() const;
 
 void GetAdapterInfo(BtAdapterInfo& outInfo) const;
     int  GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount) const;
-    int  GetDiscoveredCount() const;
 
     // Permite a main.cpp sincronizar la barra de estado de guide_hook sin modificar guide_hook.cpp.
     bool ConsumeAdapterStateChanged(DetectedBtDevice& outDev);

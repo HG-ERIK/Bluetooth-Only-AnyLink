@@ -36,6 +36,7 @@ void BtHid_BindTransport(const BtHidTransport& tr);
 bool BtHid_HasFreeSlot();
 bool BtHid_IsHandle(u16 aclHandle);
 bool BtHid_GetAddrByHandle(u16 aclHandle, u8 outBdAddr[6]);
+int  BtHid_SlotByMac(const char* macStr); // -1 = not connected
 bool BtHid_IsMacConnected(const char* macStr);
 bool BtHid_WantsEncryption(u16 aclHandle);
 
@@ -55,17 +56,11 @@ bool BtHid_GetSlotMetaByAddr(const u8 bdAddr[6], char* outName, int nameCap, u32
 bool BtHid_ConsumePairedDevice(u8 outBdAddr[6], char outMac[18], char outName[64], u32& outCod);
 
 // Consulta segura para XInput virtual y Manager IPC.
-bool BtHid_GetGamepadState(HidPadState& out);
 bool BtHid_GetSlotGamepadState(u32 index, HidPadState& out);
-bool BtHid_GetSlotStatus(u32 index, HidUsbStatus& out);
 bool BtHid_IsSlotReadyWithData(u32 index);
 u32  BtHid_GetDeviceCount();
-u32  BtHid_GetGeneration();
-bool BtHid_ConsumeGuidePressed();
 bool BtHid_ConsumeSlotGuidePressed(u32 index);
 void BtHid_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx);
 // Audio por jack DS4 por Bluetooth (experimental): SBC 32 kHz en el informe 0x11.
-void BtHid_SetAudioCapture(AudioCapture* capture);
-void BtHid_SetDs4AudioEnabled(bool enabled);
 u32  BtHid_DisconnectAll();
 u32  BtHid_DisconnectMac(const char* macStr);

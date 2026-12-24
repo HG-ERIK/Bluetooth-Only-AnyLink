@@ -51,7 +51,6 @@ void HidUsb_TickPassive();
 
 // Integracion en el driver USBD existente.
 bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc);
-bool HidUsb_HasPendingMatch(u16 vid, u16 pid);
 bool HidUsb_HasPendingMatchEx(u16 vid, u16 pid, bool* outAllowComposite, bool* outIsHidOrXid);
 void HidUsb_DiscardPendingMatch(u16 vid, u16 pid);
 void HidUsb_NoteAudioDevice(u16 vid, u16 pid);
@@ -62,32 +61,16 @@ bool HidUsb_IsDevice(void* device);
 bool HidUsb_HasActiveVidPid(u16 vid, u16 pid);
 // Diagnostico #40 (Direwolf 4): comprueba si 04B4:2412 estuvo activo/desconectado
 // recientemente (<= 30 s) para correlacionar la aparicion de 045E:028E.
-bool HidUsb_CheckRecentFlydigi2412Cycle(u32* outElapsedMs, u32* outPrevReports);
 
 // Estado actual (para IPC y para la inyeccion XInput).
 // HidUsb_GetStatus devuelve el primer slot con mando (o el primero ocupado).
-void HidUsb_GetStatus(HidUsbStatus& out);
-bool HidUsb_GetSlotStatus(u32 index, HidUsbStatus& out);
-bool HidUsb_GetGamepadState(HidPadState& out);
 bool HidUsb_GetGamepadStateSlot(u32 index, HidPadState& out);
 bool HidUsb_IsSlotGamepadReady(u32 index);
-u32  HidUsb_GetGeneration();   // cambia al conectar/desconectar un mando
-u32  HidUsb_GetDeviceCount();  // slots HID ocupados
-u32  HidUsb_GetGamepadCount();
-u32  HidUsb_GetSlotCount();    // HID_USB_MAX_SLOTS
-bool HidUsb_ConsumeGuidePressed();
 bool HidUsb_ConsumeSlotGuidePressed(u32 index);
 void HidUsb_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx);
 
 // Configuracion (persistida en config.ini).
 void HidUsb_SetEnabled(bool enabled);
 bool HidUsb_IsEnabled();
-void HidUsb_SetDs4AudioEnabled(bool enabled); // experimental: audio jack DS4/DualSense USB
-void HidUsb_BindAudioCapture(AudioCapture* capture); // PCM real para el jack DS4
-void HidUsb_SetGenericMode(bool enabled);
-bool HidUsb_GetGenericMode();
-void HidUsb_SetKeyboardMouse(bool enabled);
 // Si hidmouse.xex (240p Dream) esta cargado, se dejan los ratones al HID
 // nativo para que el plugin de 240p Dream pueda leerlos.
-void HidUsb_SetPreserveNativeMouse(bool preserve);
-bool HidUsb_GetKeyboardMouse();

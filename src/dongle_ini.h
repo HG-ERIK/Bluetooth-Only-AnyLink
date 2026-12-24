@@ -27,5 +27,3 @@ void DongleIni_ResetCache();
 bool DongleIni_Reload(const char* appsDir);
 bool DongleIni_IsKnownCached(u16 vid, u16 pid);
 bool DongleIni_FindCached(u16 vid, u16 pid, DongleIniProfile* out);
-int  DongleIni_Count();
-const DongleIniProfile* DongleIni_GetCached(int index);

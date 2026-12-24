@@ -58,38 +58,11 @@ bool Ble_ParseAdvData(const u8* data, u8 len, BleAdvInfo& out) {
     return (out.hasName || out.hasHidService);
 }
 
-bool Ble_ParseLeAdvertisingReport(const u8* evt, u16 len, BleAdvInfo& out) {
-    memset(&out, 0, sizeof(out));
-    out.rssi = -127;
-    if (!evt || len < 3) return false;
-    // evt[0]=num_reports, then report 0:
-    // [event_type][addr_type][addr 6][data_len][data...][rssi]
-    const u8 num = evt[0];
-    if (num == 0 || len < 11) return false;
-    out.addrType = evt[2];
-    memcpy(out.addr, &evt[3], 6);
-    const u8 dataLen = evt[9];
-    if (static_cast<u16>(10u + dataLen + 1u) > len) return false;
-    const u8* adv = &evt[10];
-    if (!Ble_ParseAdvData(adv, dataLen, out)) return false;
-    out.rssi = static_cast<signed char>(evt[10 + dataLen]);
-    return true;
-}
-
 size_t Ble_AttBuildMtuReq(u8* out, u16 mtu) {
     if (!out) return 0;
     out[0] = BLE_ATT_MTU_REQ;
     BleWriteLe16(out + 1, mtu);
     return 3;
-}
-
-size_t Ble_AttBuildReadByGroupType(u8* out, u16 start, u16 end, u16 uuid) {
-    if (!out) return 0;
-    out[0] = BLE_ATT_READ_BY_GROUP_REQ;
-    BleWriteLe16(out + 1, start);
-    BleWriteLe16(out + 3, end);
-    BleWriteLe16(out + 5, uuid);
-    return 7;
 }
 
 size_t Ble_AttBuildReadByType(u8* out, u16 start, u16 end, u16 uuid) {

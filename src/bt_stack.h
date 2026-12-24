@@ -1,6 +1,5 @@
 #pragma once
 
-#include "bt_hfp.h"
 #include "bt_hid.h"
 #include "usb_bt_driver.h"
 
@@ -200,22 +199,13 @@ public:
     void SetInquiryActive(bool active);
     bool IsInquiryActive() const { return m_brInquiryActive; }
     bool IsAudioBusy() const {
-        return m_streamActive || m_hfp.IsScoConnected() || m_state == BT_CONN_HFP_ACTIVE ||
+        return m_streamActive ||
                m_state == BT_CONN_ACL_PENDING || m_state == BT_CONN_L2CAP_AVDTP_OPENING ||
                m_state == BT_CONN_AVDTP_SIGNALING;
     }
 
     // Envía tramas SBC empaquetadas en RTP/AVDTP por el canal L2CAP Media (Bulk OUT).
     bool SendA2dpMediaPacket(const u8* sbcFrames, u16 sbcBytes, u8 frameCount, u32 pcmSamples);
-
-    // Fase 2.4: Cambio de perfil A2DP Estéreo (0) <-> HFP/SCO Voz + Micrófono (1)
-    void   SetAudioProfileMode(int mode);
-    int    GetAudioProfileMode() const { return m_audioProfileMode; }
-    bool   IsHfpActive() const { return m_hfp.IsHfpActive(); }
-    bool   IsScoConnected() const { return m_hfp.IsScoConnected(); }
-    u16    GetMicLevel() const { return m_hfp.GetMicLevel(); }
-    size_t ReadMicPcm16(short* dst, size_t maxSamples) { return m_hfp.ReadMicPcm16(dst, maxSamples); }
-    bool   SendRfcommL2capPayload(const u8* payload, u16 len);
 
     BtConnState GetState() const { return m_state; }
     bool        IsStreamActive() const { return m_streamActive; }
@@ -313,7 +303,6 @@ private:
     u16                m_sdpInDcid;
     u16                m_avdtpSigDcid;
     u16                m_avdtpMediaDcid;
-    u16                m_rfcommDcid;
     bool               m_sdpLocalConf;
     bool               m_sdpRemoteConf;
     bool               m_sdpOpen;
@@ -325,17 +314,11 @@ private:
     bool               m_mediaLocalConf;
     bool               m_mediaRemoteConf;
     bool               m_mediaOpen;
-    bool               m_rfcommLocalConf;
-    bool               m_rfcommRemoteConf;
-    bool               m_rfcommOpen;
-    bool               m_rfcommRequested;
     bool               m_avdtpRequested;
     bool               m_authPendingForL2cap;
     bool               m_streamActive;
     bool               m_hidDetected;
     bool               m_hidNoticeLogged;
-    int                m_audioProfileMode;
-    BtHfpSession       m_hfp;
 
     u16                m_maxAclDataLen;
     u16                m_maxAclPackets;

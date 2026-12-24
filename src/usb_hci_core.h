@@ -91,7 +91,6 @@ bool HciUsb_ValidateAllowlistInterface(const HciUsbIfInfo& info, u16 vid, u16 pi
 // comandos de firmware/reset que conservan su margen minimo).
 u32 HciUsb_CommandTimeoutMs(u16 opcode, u32 quirks, u32 overrideMs);
 
-void HciUsb_AclReasmReset(HciUsbAclReassembler* r);
 void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen,
                          HciUsbAclEmitFn emit, void* ctx);
 

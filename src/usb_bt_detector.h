@@ -27,11 +27,9 @@ public:
 
     // Escanea puertos USB en busca de un adaptador Bluetooth HCI.
     // Devuelve true si hubo un cambio de estado (conexión o desconexión).
-    bool PollForAdapter();
 
     const DetectedBtDevice& GetCurrentDevice() const { return m_current; }
 
 private:
-    bool QueryUsbBluetoothDevice(u16& outVid, u16& outPid, u8& outPort);
     DetectedBtDevice m_current;
 };

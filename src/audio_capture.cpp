@@ -2,19 +2,11 @@
 #include "anylink_time.h"
 #include "logger.h"
 #include "xbox_hooks.h"
-#include "usb_audio.h"
-#include "ampjack_bridge.h"
 
-#ifdef _XBOX
 #include <xtl.h>
-#else
-typedef long LONG;
-typedef void* PVOID;
-#endif
 
 #include <string.h>
 
-#ifdef _XBOX
 
 // Captura de audio vía API MEC del kernel (la misma que usa BT360 y que está
 // verificada en Xbox 360):
@@ -122,24 +114,6 @@ static float SoftLimitSample(float x) {
     return x;
 }
 
-// Tap AmpJack aislado del camino critico MEC->anillo PCM: si AmpJack falla o
-// esta desmontandose en un cambio de titulo, jamas puede abortar la escritura
-// del anillo ni silenciar a A2DP/DS4.
-static void FeedAmpJackFrameSafely(const float* frame) {
-#ifndef _XBOX
-    (void)frame;
-#else
-    if (!frame) return;
-    __try {
-        if (AmpJack_NeedsMecAudio()) {
-            AmpJack_OnMecFrame6ch(reinterpret_cast<const unsigned int*>(frame));
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        // Aislado: la captura y el resto de consumidores siguen intactos.
-    }
-#endif
-}
-
 // Callback en tiempo real del render driver de XAudio: CERO logs, CERO locks,
 // CERO malloc/new. Solo copia el frame planar, mezcla 5.1 -> estéreo y escribe
 // en el ring circular; cada consumidor avanza su propio cursor al leer.
@@ -199,14 +173,6 @@ static void MecAudioCallback(PVOID /*pContext*/) {
         if (ri > 32767)  ri = 32767;
         if (ri < -32768) ri = -32768;
 
-        // USB recibe el downmix sin el volumen BT; su volumen se aplica en UsbAudio_PushStereo16.
-        int ul = static_cast<int>(rawL * 32767.0f);
-        int ur = static_cast<int>(rawR * 32767.0f);
-        if (ul > 32767)  ul = 32767;
-        if (ul < -32768) ul = -32768;
-        if (ur > 32767)  ur = 32767;
-        if (ur < -32768) ur = -32768;
-
         const u32 absL = static_cast<u32>(li < 0 ? -li : li);
         const u32 absR = static_cast<u32>(ri < 0 ? -ri : ri);
         if (absL > peakL) peakL = absL;
@@ -216,23 +182,6 @@ static void MecAudioCallback(PVOID /*pContext*/) {
 
         g_mecMixed[s * 2]     = static_cast<short>(li);
         g_mecMixed[s * 2 + 1] = static_cast<short>(ri);
-        g_mecUsbMixed[s * 2]     = static_cast<short>(ul);
-        g_mecUsbMixed[s * 2 + 1] = static_cast<short>(ur);
-
-        // 6 canales nativos (FL,FR,FC,LFE,BL,BR) para USB 5.1/7.1 (sin volumen:
-        // UsbAudio_PushSurround16 aplica el volumen USB una sola vez).
-        int v6[6];
-        v6[0] = static_cast<int>(fl * 32767.0f);
-        v6[1] = static_cast<int>(fr * 32767.0f);
-        v6[2] = static_cast<int>(fc * 32767.0f);
-        v6[3] = static_cast<int>(lfe * 32767.0f);
-        v6[4] = static_cast<int>(bl * 32767.0f);
-        v6[5] = static_cast<int>(br * 32767.0f);
-        for (int c = 0; c < 6; ++c) {
-            if (v6[c] > 32767) v6[c] = 32767;
-            if (v6[c] < -32768) v6[c] = -32768;
-            g_mec6Mixed[s * 6 + c] = static_cast<short>(v6[c]);
-        }
     }
 
     // Snapshot único del primer frame con señal (para verificar el layout).
@@ -276,34 +225,20 @@ static void MecAudioCallback(PVOID /*pContext*/) {
         InterlockedExchange(&g_audio.writePos, static_cast<LONG>(w + needed));
     }
 
-    if (UsbAudio_IsChannelTestActive()) {
-        UsbAudio_FillChannelTest(g_mec6Mixed, static_cast<u32>(kAudioFrameSamples));
-    }
-
-    if (UsbAudio_IsUsbRouteEnabled()) {
-        UsbAudio_PushSurround16(g_mec6Mixed, static_cast<u32>(kAudioFrameSamples));
-    }
     } while (false);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         // Nunca propagar excepciones al hilo de render de XAudio.
-    }
-    // Tap AmpJack fuera del try principal y con su propio try/except: se
-    // alimenta siempre con el frame capturado, tambien durante transiciones.
-    if (capturedThisFrame) {
-        FeedAmpJackFrameSafely(g_mecFrame);
     }
     InterlockedDecrement(&g_audio.inCallback);
 }
 
 } // namespace
 
-#endif // _XBOX
 
 AudioCapture::AudioCapture() {
 }
 
 bool AudioCapture::Initialize() {
-#ifdef _XBOX
     if (InterlockedCompareExchange(&g_audio.mecActive, 0, 0) != 0) {
         return true;
     }
@@ -366,13 +301,9 @@ bool AudioCapture::Initialize() {
                  static_cast<unsigned>(GetExceptionCode()));
         return false;
     }
-#else
-    return false;
-#endif
 }
 
 void AudioCapture::Shutdown() {
-#ifdef _XBOX
     if (InterlockedCompareExchange(&g_audio.shutdownDone, 1, 0) != 0) {
         return;
     }
@@ -405,23 +336,16 @@ void AudioCapture::Shutdown() {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         // Nunca propagar en SafeShutdown().
     }
-#endif
 }
 
 void AudioCapture::SetVolumeAndMute(u8 volumePercent, bool muted) {
-#ifdef _XBOX
     const u8 clamped = (volumePercent > 100) ? 100 : volumePercent;
     InterlockedExchange(&g_audio.volumePercent, static_cast<LONG>(clamped));
     InterlockedExchange(&g_audio.muted, muted ? 1 : 0);
     InterlockedExchange(&g_audio.volumeConfigured, 1);
-#else
-    (void)volumePercent;
-    (void)muted;
-#endif
 }
 
 size_t AudioCapture::ReadPcmStereo16(AudioReaderId reader, short* dst, size_t maxSamples) {
-#ifdef _XBOX
     if (!dst || maxSamples < 2 || !AudioCapturePolicy::IsValidReader(static_cast<int>(reader))) {
         return 0;
     }
@@ -452,12 +376,6 @@ size_t AudioCapture::ReadPcmStereo16(AudioReaderId reader, short* dst, size_t ma
         }
     }
     return 0;
-#else
-    (void)reader;
-    (void)dst;
-    (void)maxSamples;
-    return 0;
-#endif
 }
 
 size_t AudioCapture::ReadPcmStereo16(short* dst, size_t maxSamples) {
@@ -465,114 +383,34 @@ size_t AudioCapture::ReadPcmStereo16(short* dst, size_t maxSamples) {
 }
 
 void AudioCapture::ResetReader(AudioReaderId reader) {
-#ifdef _XBOX
     if (!AudioCapturePolicy::IsValidReader(static_cast<int>(reader))) return;
     const LONG w = InterlockedCompareExchange(&g_audio.writePos, 0, 0);
     __lwsync();
     InterlockedExchange(&g_audio.readPos[static_cast<int>(reader)], w);
-#else
-    (void)reader;
-#endif
 }
 
 bool AudioCapture::IsHookInstalled() const {
-#ifdef _XBOX
     return InterlockedCompareExchange(&g_audio.mecActive, 0, 0) != 0;
-#else
-    return false;
-#endif
-}
-
-bool AudioCapture::IsCaptureActive() const {
-#ifdef _XBOX
-    return InterlockedCompareExchange(&g_audio.mecActive, 0, 0) != 0 &&
-           InterlockedCompareExchange(&g_audio.capturedFrames, 0, 0) > 0;
-#else
-    return false;
-#endif
 }
 
 void AudioCapture::GetStats(AudioCaptureStats& outStats) const {
     memset(&outStats, 0, sizeof(outStats));
-#ifdef _XBOX
     outStats.hookInstalled  = (InterlockedCompareExchange(&g_audio.mecActive, 0, 0) != 0);
     outStats.capturedFrames = static_cast<u32>(InterlockedCompareExchange(&g_audio.capturedFrames, 0, 0));
     outStats.droppedFrames  = static_cast<u32>(InterlockedCompareExchange(&g_audio.droppedFrames, 0, 0));
     outStats.peakLevel      = static_cast<u16>(InterlockedCompareExchange(&g_audio.peakLevel, 0, 0));
     outStats.captureActive  = outStats.hookInstalled && (outStats.capturedFrames > 0);
-#endif
-}
-
-void AudioCapture::GetLiveLevels(u16& outLeft, u16& outRight) const {
-#ifdef _XBOX
-    outLeft  = static_cast<u16>(InterlockedCompareExchange(&g_audio.levelLeft, 0, 0));
-    outRight = static_cast<u16>(InterlockedCompareExchange(&g_audio.levelRight, 0, 0));
-#else
-    outLeft  = 0;
-    outRight = 0;
-#endif
 }
 
 u32 AudioCapture::GetBufferedFrames(AudioReaderId reader) const {
-#ifdef _XBOX
     if (!AudioCapturePolicy::IsValidReader(static_cast<int>(reader))) return 0u;
     const u32 w = static_cast<u32>(InterlockedCompareExchange(&g_audio.writePos, 0, 0));
     const u32 r = static_cast<u32>(InterlockedCompareExchange(
         &g_audio.readPos[static_cast<int>(reader)], 0, 0));
     return AudioCapturePolicy::BufferedFrames(w, r, kAudioRingSafeShorts);
-#else
-    (void)reader;
-    return 0;
-#endif
 }
 
 u32 AudioCapture::GetBufferedFrames() const {
     return GetBufferedFrames(AUDIO_READER_A2DP);
 }
 
-void AudioCapture::PollTelemetry() {
-#ifdef _XBOX
-    if (InterlockedCompareExchange(&g_audio.loggedFirstFrame, 0, 0) == 0 &&
-        InterlockedCompareExchange(&g_audio.capturedFrames, 0, 0) > 0) {
-        if (InterlockedCompareExchange(&g_audio.loggedFirstFrame, 1, 0) == 0) {
-            AudioCaptureStats st;
-            GetStats(st);
-            LogInfo("[AUDIO] Captura MEC activa: frames=%u peak=%u (ring=%u KB)",
-                    static_cast<unsigned>(st.capturedFrames),
-                    static_cast<unsigned>(st.peakLevel),
-                    static_cast<unsigned>(sizeof(g_audio.ring) / 1024u));
-        }
-    }
-
-    // Diagnóstico único del layout planar (FL vs FR) del primer frame con señal.
-    if (InterlockedCompareExchange(&g_audio.probeState, 0, 0) == 1) {
-        if (InterlockedCompareExchange(&g_audio.probeState, 2, 1) == 1) {
-            LogInfo("[AUDIO-MEC] probe FL=%.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f | FR=%.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f",
-                    g_audio.probeFL[0], g_audio.probeFL[1], g_audio.probeFL[2], g_audio.probeFL[3],
-                    g_audio.probeFL[4], g_audio.probeFL[5], g_audio.probeFL[6], g_audio.probeFL[7],
-                    g_audio.probeFR[0], g_audio.probeFR[1], g_audio.probeFR[2], g_audio.probeFR[3],
-                    g_audio.probeFR[4], g_audio.probeFR[5], g_audio.probeFR[6], g_audio.probeFR[7]);
-        }
-    }
-
-    const LONG mixedNow = InterlockedCompareExchange(&g_audio.capturedFrames, 0, 0);
-    if (mixedNow >= 200 &&
-        InterlockedCompareExchange(&g_audio.loggedRateStats, 0, 0) == 0) {
-        if (InterlockedCompareExchange(&g_audio.loggedRateStats, 1, 0) == 0) {
-            const DWORD elapsedMs = AnyLink_NowMs() - g_audio.firstFrameTickMs;
-            const unsigned fps = (elapsedMs > 0u)
-                ? static_cast<unsigned>((static_cast<u32>(mixedNow) * 1000u) / elapsedMs)
-                : 0u;
-            LogInfo("[AUDIO-DIAG] MEC frames=%ld (~%u fps) drop=%ld peak=%ld maxPeak=%ld L=%ld R=%ld vol=%ld",
-                    static_cast<long>(mixedNow),
-                    fps,
-                    static_cast<long>(InterlockedCompareExchange(&g_audio.droppedFrames, 0, 0)),
-                    static_cast<long>(InterlockedCompareExchange(&g_audio.peakLevel, 0, 0)),
-                    static_cast<long>(InterlockedCompareExchange(&g_audio.maxPeakSeen, 0, 0)),
-                    static_cast<long>(InterlockedCompareExchange(&g_audio.levelLeft, 0, 0)),
-                    static_cast<long>(InterlockedCompareExchange(&g_audio.levelRight, 0, 0)),
-                    static_cast<long>(InterlockedCompareExchange(&g_audio.volumePercent, 0, 0)));
-        }
-    }
-#endif
-}

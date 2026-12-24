@@ -24,7 +24,6 @@ void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd,
                           BleHogpSendHciWaitFn sendWait);
 
 void BleHogp_Reset();
-void BleHogp_SetLocalAddress(const u8 addr[6]);
 bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam = false, const char* peerName = 0);
 bool BleHogp_IsConnecting();
 bool BleHogp_IsConnected();
