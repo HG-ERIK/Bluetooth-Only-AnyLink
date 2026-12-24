@@ -441,6 +441,23 @@ void AddDevice(AnyLinkStatus& status, const char* name, const char* mac, u8 kind
     d.player = PlayerNumber(mac);
 }
 
+void FillReport(char (&report)[320], const BtAdapterInfo& adapter) {
+    static const char* const kFirmware[] = { "not tried", "not needed", "loaded", "missing", "failed" }; // BtFirmwareState
+    const char* name = BtChipset_KnownName(adapter.vendorId, adapter.productId);
+    const BtVersion& chip = adapter.version;
+    if (!adapter.usbAttached) {
+        _snprintf(report, sizeof(report) - 1, "Build: %s, %s\nDongle: none found", BUILD_VARIANT, __DATE__);
+        return;
+    }
+    _snprintf(report, sizeof(report) - 1,
+              "Build: %s, %s\nDongle: %04X:%04X %s\nChip: maker %04X, HCI %02X %04X, LMP %02X %04X\n"
+              "Firmware: %s\nStatus: %s %s\nLast USB error: %s",
+              BUILD_VARIANT, __DATE__, adapter.vendorId, adapter.productId, name ? name : "(not in the list)",
+              chip.manufacturer, chip.hci, chip.hciRevision, chip.lmp, chip.lmpSubversion,
+              kFirmware[adapter.firmwareState], adapter.statusText, adapter.reasonText,
+              adapter.lastError[0] ? adapter.lastError : "none");
+}
+
 void FillStatus(AnyLinkStatus& status) {
     memset(&status, 0, sizeof(status));
     BtAdapterInfo adapter;
@@ -453,6 +470,7 @@ void FillStatus(AnyLinkStatus& status) {
     status.streaming  = g_bt.IsStreamActive();
     status.safeMode   = g_safeMode;
     CopyText(status.problem, sizeof(status.problem), adapter.reasonText);
+    FillReport(status.report, adapter);
 
     BtDiscoveredDevice found[kMaxBtScanDevices];
     const int foundCount = g_bt.GetDiscoveredDevices(found, kMaxBtScanDevices);

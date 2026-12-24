@@ -455,7 +455,6 @@ struct DriverGlobalState {
     HANDLE             lastExecModule;
     volatile LONG      lastBulkOutUsbdStatus;
     bool               pcmCheckLogged;
-    char               lastErrorText[128];
     char               appsDir[260];
 
     BtAdapterInfo      adapterInfo;
@@ -3026,9 +3025,9 @@ static void SetDriverLastError(u32 status, const char* fmt, ...) {
         EnterCriticalSection(&g_drv.lock);
         va_list ap;
         va_start(ap, fmt);
-        _vsnprintf(g_drv.lastErrorText, sizeof(g_drv.lastErrorText) - 1, fmt, ap);
+        _vsnprintf(g_drv.adapterInfo.lastError, sizeof(g_drv.adapterInfo.lastError) - 1, fmt, ap);
         va_end(ap);
-        g_drv.lastErrorText[sizeof(g_drv.lastErrorText) - 1] = '\0';
+        g_drv.adapterInfo.lastError[sizeof(g_drv.adapterInfo.lastError) - 1] = '\0';
         LeaveCriticalSection(&g_drv.lock);
     }
 }
@@ -4489,6 +4488,7 @@ static bool RunHciInitializationSequenceInner() {
             if (firmware == BT_FW_MISSING || firmware == BT_FW_FAILED) {
                 EnterCriticalSection(&g_drv.lock);
                 g_drv.adapterInfo.firmwareState = firmware;
+                g_drv.adapterInfo.version = version;
                 g_drv.adapterInfo.hciReady = false;
                 LeaveCriticalSection(&g_drv.lock);
                 SetAdapterDiagStatus("FIRMWARE", reason);

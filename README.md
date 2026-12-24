@@ -37,7 +37,7 @@ tested it on much else. If the original works for you, there is no need to switc
   and the code used it anyway.
 - The same code copied into several places.
 - Seven files for the dongle and its firmware. Now it's one small module.
-- The Manager was almost 8,000 lines in one file. Mine is under 400.
+- The Manager was almost 8,000 lines in one file. Mine is under 600.
 
 ## What I threw out
 

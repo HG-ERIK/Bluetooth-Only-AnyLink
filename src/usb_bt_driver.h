@@ -79,6 +79,7 @@ struct BtAdapterInfo {
     u32  quirks;
     char statusText[96];
     char reasonText[96];
+    char lastError[128];
 };
 
 class UsbBtDriver {

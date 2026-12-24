@@ -6,6 +6,7 @@
 #include "../src/anylink_ipc.h"
 #include "../build/vs.h" // made from shader.hlsl by build.bat
 #include "../build/ps.h"
+#include "qr.h"
 
 extern "C" {
     LONG __stdcall XexGetModuleHandle(LPCSTR name, PHANDLE module);
@@ -193,13 +194,15 @@ WORD Pressed() {
 // ---- screen -------------------------------------------------------------
 
 const float LEFT = 92, RIGHT = 1184, TILE_W = 260, TILE_H = 196, GAP = 14;
-enum Setting { SEARCH_TILE, SOUND_TILE, VIBRATION_TILE, SETTINGS };
+enum Setting { SEARCH_TILE, SOUND_TILE, VIBRATION_TILE, REPORT_TILE, SETTINGS };
 
 AnyLinkStatus g_status;
 bool  g_online;            // the plugin answers
 int   g_row, g_device, g_setting;
 float g_scroll;
 char  g_connectingMac[18]; // the tile that shows "Connecting..."
+bool  g_showReport;
+QrCode g_qr;
 
 void ReadStatus() {
     char selected[18] = "";
@@ -212,6 +215,7 @@ void ReadStatus() {
         if (strcmp(g_status.devices[i].mac, selected) == 0) g_device = i;
     if (g_device >= g_status.deviceCount) g_device = g_status.deviceCount ? g_status.deviceCount - 1 : 0;
     if (!g_status.deviceCount) g_row = 1;
+    if (!g_online) g_setting = REPORT_TILE;
     if (!g_status.connecting) g_connectingMac[0] = '\0';
 }
 
@@ -226,6 +230,22 @@ void HandleDevice(WORD keys) {
     if ((keys & XINPUT_GAMEPAD_X) && d.saved) Call(ANYLINK_ORD_FORGET, d.mac);
 }
 
+// The QR code opens a new GitHub issue with the report filled in. The user reads and sends it.
+void ShowReport() {
+    char body[400], url[QR_MAX_TEXT + 1] =
+        "https://github.com/HG-ERIK/Bluetooth-Only-AnyLink/issues/new?title=Problem+report&body=";
+    _snprintf(body, sizeof(body), "What happened?\n\n\n%s", g_online ? g_status.report : "The plugin is not running");
+    body[sizeof(body) - 1] = '\0';
+    char* out = url + strlen(url);
+    for (const char* in = body; *in && out + 3 <= url + QR_MAX_TEXT; ++in) {
+        if (*in == ' ') *out++ = '+';
+        else if (isalnum(static_cast<unsigned char>(*in))) *out++ = *in;
+        else out += sprintf(out, "%%%02X", static_cast<unsigned char>(*in));
+    }
+    *out = '\0';
+    g_showReport = QrEncode(url, g_qr);
+}
+
 void HandleSetting(WORD keys) {
     const int step = (keys & XINPUT_GAMEPAD_Y) ? 10 : (keys & XINPUT_GAMEPAD_X) ? -10 : 0;
     const bool a = (keys & XINPUT_GAMEPAD_A) != 0;
@@ -238,10 +258,11 @@ void HandleSetting(WORD keys) {
         if (a) Call(ANYLINK_ORD_SET_VIBRATION, g_status.vibration ? 0 : 100);
         if (step) Call(ANYLINK_ORD_SET_VIBRATION, Clamp(g_status.vibration + step, 0, 100));
     }
+    if (g_setting == REPORT_TILE && a) ShowReport();
 }
 
 void Handle(WORD keys) {
-    if (!g_online || !keys) return;
+    if (g_showReport || !keys) return;
     const int move = ((keys & XINPUT_GAMEPAD_DPAD_RIGHT) != 0) - ((keys & XINPUT_GAMEPAD_DPAD_LEFT) != 0);
     if ((keys & XINPUT_GAMEPAD_DPAD_UP) && g_status.deviceCount) g_row = 0;
     if (keys & XINPUT_GAMEPAD_DPAD_DOWN) g_row = 1;
@@ -249,7 +270,7 @@ void Handle(WORD keys) {
         g_device = Clamp(g_device + move, 0, g_status.deviceCount - 1);
         HandleDevice(keys);
     } else {
-        g_setting = Clamp(g_setting + move, 0, SETTINGS - 1);
+        g_setting = Clamp(g_setting + move, g_online ? 0 : REPORT_TILE, SETTINGS - 1);
         HandleSetting(keys);
     }
     ReadStatus();
@@ -299,8 +320,9 @@ void DrawSettings() {
     const struct { Icon icon; const char* name; const char* state; } tiles[SETTINGS] = {
         { SEARCH,  "Search",    g_status.scanning ? "Searching..." : "Find new devices" },
         { SPEAKER, "Sound",     sound },
-        { PAD,     "Vibration", vibration } };
-    for (int i = 0; i < SETTINGS; ++i)
+        { PAD,     "Vibration", vibration },
+        { PHONES,  "Problem?",  "Report it" } };
+    for (int i = g_online ? 0 : REPORT_TILE; i < SETTINGS; ++i)
         Tile(LEFT + i * (TILE_W + GAP), 432, TILE_W, 92, DARK, tiles[i].icon, tiles[i].name, tiles[i].state,
              g_row == 1 && i == g_setting);
 }
@@ -316,21 +338,37 @@ void Button(float& x, char letter, DWORD color, const char* text) {
 
 void DrawButtons() {
     const char *a = NULL, *x = NULL, *y = NULL;
-    if (g_online && g_row == 0) {
+    if (g_showReport) {
+    } else if (g_row == 0) {
         a = g_status.devices[g_device].connected ? "Disconnect" : "Connect";
         if (g_status.devices[g_device].saved) x = "Forget";
-    } else if (g_online) {
+    } else {
         a = g_setting == SEARCH_TILE ? (g_status.scanning ? "Stop" : "Search")
           : g_setting == SOUND_TILE ? (g_status.muted ? "Unmute" : "Mute")
-          : (g_status.vibration ? "Turn off" : "Turn on");
+          : g_setting == VIBRATION_TILE ? (g_status.vibration ? "Turn off" : "Turn on") : "Show QR code";
         if (g_setting == SOUND_TILE) { x = "Quieter"; y = "Louder"; }
         if (g_setting == VIBRATION_TILE) { x = "Weaker"; y = "Stronger"; }
     }
     float pos = LEFT;
     Button(pos, 'A', 0xFF5CB615, a);
-    Button(pos, 'B', 0xFFD02020, "Exit");
+    Button(pos, 'B', 0xFFD02020, g_showReport ? "Back" : "Exit");
     Button(pos, 'X', 0xFF2461C4, x);
     Button(pos, 'Y', 0xFFE8A512, y);
+}
+
+void DrawReport() {
+    const float dot = 7, x = LEFT, y = 80, quiet = 4 * dot;
+    Rect(x, y, QR_SIZE * dot + 2 * quiet, QR_SIZE * dot + 2 * quiet, WHITE);
+    for (int row = 0; row < QR_SIZE; ++row)
+        for (int from = 0, to; from < QR_SIZE; from = to) { // one quad for each run of equal dots
+            for (to = from + 1; to < QR_SIZE && g_qr.dark[row][to] == g_qr.dark[row][from];) ++to;
+            if (g_qr.dark[row][from]) Rect(x + quiet + from * dot, y + quiet + row * dot, (to - from) * dot, dot, 0xFF000000);
+        }
+    const float text = x + QR_SIZE * dot + 2 * quiet + 40;
+    Text("Report a problem", text, 80, TEXT, WHITE, RIGHT - text);
+    Text("1. Scan the code with your phone.", text, 150, SMALL, WHITE, RIGHT - text);
+    Text("2. Write down what went wrong.", text, 190, SMALL, WHITE, RIGHT - text);
+    Text("3. Send it. You need a GitHub account.", text, 230, SMALL, WHITE, RIGHT - text);
 }
 
 void Draw() {
@@ -343,10 +381,12 @@ void Draw() {
                      : g_status.problem[0] ? g_status.problem
                      : !g_status.dongle ? "Plug in the Bluetooth dongle"
                      : !g_status.ready ? "Starting the dongle..." : "Choose a device";
-    TextRight("bluetooth", RIGHT, 66, TITLE, WHITE);
-    TextRight(line, RIGHT, 132, SMALL, WHITE);
-    if (g_online) {
-        DrawDevices();
+    if (g_showReport) {
+        DrawReport();
+    } else {
+        TextRight("bluetooth", RIGHT, 66, TITLE, WHITE);
+        TextRight(line, RIGHT, 132, SMALL, WHITE);
+        if (g_online) DrawDevices();
         DrawSettings();
     }
     DrawButtons();
@@ -364,7 +404,8 @@ void __cdecl main() {
             readAt = GetTickCount() + 250;
         }
         const WORD keys = Pressed();
-        if (keys & XINPUT_GAMEPAD_B) break;
+        if ((keys & XINPUT_GAMEPAD_B) && !g_showReport) break;
+        if (keys & XINPUT_GAMEPAD_B) g_showReport = false;
         Handle(keys);
         Draw();
     }

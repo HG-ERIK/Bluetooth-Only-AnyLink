@@ -3,7 +3,7 @@
 // Interface between the plugin and the Manager. The Manager resolves the
 // exports by ordinal (see AnyLink360.def) and refuses another version.
 
-#define ANYLINK_IPC_VERSION     0x00060000u
+#define ANYLINK_IPC_VERSION     0x00070000u
 #define ANYLINK_MAX_DEVICES     16
 
 enum AnyLinkOrdinal {
@@ -41,5 +41,6 @@ struct AnyLinkStatus {
     unsigned char vibration; // 0..100
     unsigned char deviceCount;
     char problem[96];        // empty when all is well
+    char report[320];        // for a problem report: the dongle and its errors, no names or addresses
     AnyLinkDevice devices[ANYLINK_MAX_DEVICES];
 };
