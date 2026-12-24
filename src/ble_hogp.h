@@ -5,13 +5,10 @@
 
 typedef bool (*BleHogpSendHciCmdFn)(u16 opcode, const u8* params, u8 paramLen);
 typedef bool (*BleHogpSendL2capFn)(u16 aclHandle, u16 cid, const u8* data, u16 len);
-typedef bool (*BleHogpSendHciWaitFn)(u16 opcode, const u8* params, u8 paramLen,
-                                     u8* outEvt, u16 outCap, u16* outLen,
+typedef bool (*BleHogpSendHciWaitFn)(u16 opcode, const u8* params, u8 paramLen, u8* outEvt, u16 outCap, u16* outLen,
                                      unsigned int timeoutMs);
 
-void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd,
-                          BleHogpSendL2capFn sendL2cap,
-                          BleHogpSendHciWaitFn sendWait);
+void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd, BleHogpSendL2capFn sendL2cap, BleHogpSendHciWaitFn sendWait);
 
 void BleHogp_Reset();
 bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam = false, const char* peerName = 0);

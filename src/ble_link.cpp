@@ -63,16 +63,14 @@ void BleLink_StartScan() {
         evtLen = 0;
         if (!g_sendWait(HCI_OP_LE_SET_SCAN_PARAMS, params, sizeof(params), evt, sizeof(evt), &evtLen, 1200u) ||
             !HciCmdAccepted(evt, evtLen)) {
-            LogError("[BLE] LE_Set_Scan_Parameters refused (0x%02X).",
-                     static_cast<unsigned>(evtLen >= 6u ? evt[5] : 0xFFu));
+            LogError("[BLE] LE_Set_Scan_Parameters refused (0x%02X).", (evtLen >= 6u ? evt[5] : 0xFFu));
             g_scanning = false;
             return;
         }
         evtLen = 0;
         if (!g_sendWait(HCI_OP_LE_SET_SCAN_ENABLE, enable, sizeof(enable), evt, sizeof(evt), &evtLen, 1200u) ||
             !HciCmdAccepted(evt, evtLen)) {
-            LogError("[BLE] LE_Set_Scan_Enable(1) refused (0x%02X).",
-                     static_cast<unsigned>(evtLen >= 6u ? evt[5] : 0xFFu));
+            LogError("[BLE] LE_Set_Scan_Enable(1) refused (0x%02X).", (evtLen >= 6u ? evt[5] : 0xFFu));
             g_scanning = false;
             return;
         }
@@ -84,7 +82,6 @@ void BleLink_StartScan() {
     BleLink_Reset();
     if (!g_loggedScanStartOnce) {
         g_loggedScanStartOnce = true;
-        
     }
 }
 
@@ -105,7 +102,6 @@ void BleLink_StopScan() {
     g_scanning = false;
     if (!g_loggedScanStopOnce) {
         g_loggedScanStopOnce = true;
-        
     }
 }
 
@@ -127,7 +123,6 @@ static void LogAdv(const BleAdvInfo& a) {
         char mac[18];
         _snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X",
                   a.addr[5], a.addr[4], a.addr[3], a.addr[2], a.addr[1], a.addr[0]);
-        
     }
 }
 
@@ -143,8 +138,7 @@ static bool IsInterestingBleController(const BleAdvInfo& a) {
 static void UpsertFound(const BleAdvInfo& a) {
     int existing = -1;
     for (int i = 0; i < g_foundCount; ++i) {
-        if (g_found[i].addrType == a.addrType &&
-            memcmp(g_found[i].addr, a.addr, 6) == 0) {
+        if (g_found[i].addrType == a.addrType && memcmp(g_found[i].addr, a.addr, 6) == 0) {
             existing = i;
             break;
         }

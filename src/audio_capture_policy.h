@@ -20,8 +20,7 @@ struct AudioCapturePolicy {
         return writePos - readPos;
     }
 
-    static bool ExceededCapacity(uint32_t writePos, uint32_t readPos,
-                                 uint32_t safeCapacityShorts) {
+    static bool ExceededCapacity(uint32_t writePos, uint32_t readPos, uint32_t safeCapacityShorts) {
         return Available(writePos, readPos) > safeCapacityShorts;
     }
 
@@ -32,8 +31,7 @@ struct AudioCapturePolicy {
         return (avail < wantEven) ? (avail & ~1u) : wantEven;
     }
 
-    static uint32_t BufferedFrames(uint32_t writePos, uint32_t readPos,
-                                   uint32_t safeCapacityShorts) {
+    static uint32_t BufferedFrames(uint32_t writePos, uint32_t readPos, uint32_t safeCapacityShorts) {
         if (ExceededCapacity(writePos, readPos, safeCapacityShorts)) return 0u;
         return Available(writePos, readPos) / 2u;
     }

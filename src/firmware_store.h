@@ -19,12 +19,9 @@ const char* FwStore_GetRootsLabel();
 
 bool   FwStore_DirExists(const char* dirPath);
 
-bool   FwStore_ValidateCandidate(const char* name, const u8* hdr, size_t got, u32 fileSize,
-                                 const char** outReason);
+bool   FwStore_ValidateCandidate(const char* name, const u8* hdr, size_t got, u32 fileSize, const char** outReason);
 
-bool   FwStore_FindFirmware(const char* appsDir, const char* name,
-                            char* outPath, size_t outCap,
-                            char* outRoot, size_t rootCap);
-bool   FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int count,
-                               const char** outName, char* outPath, size_t outCap,
-                               char* outRoot, size_t rootCap);
+bool   FwStore_FindFirmware(const char* appsDir, const char* name, char* outPath, size_t outCap, char* outRoot,
+                            size_t rootCap);
+bool   FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int count, const char** outName,
+                               char* outPath, size_t outCap, char* outRoot, size_t rootCap);

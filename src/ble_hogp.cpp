@@ -213,7 +213,7 @@ static void StartEncryption() {
     g_sendCmd(HCI_OP_LE_START_ENCRYPTION, params, sizeof(params));
     g_state = BLE_SMP_ENCRYPT;
     LogInfo("[BLE-SMP] LE_Start_Encryption handle=0x%04X (%s).",
-            static_cast<unsigned>(g_handle), g_haveLtk ? "LTK guardada" : "STK Just Works");
+            g_handle, g_haveLtk ? "LTK guardada" : "STK Just Works");
 }
 
 static void GattReportCb(const u8* report, u16 len);
@@ -228,12 +228,9 @@ static void GattMapCb(const u8* map, u16 len) {
         info.protocol = HID_PROTO_GENERIC;
         g_bleMap = info;
         g_bleHaveMap = true;
-        LogInfo("[BLE-HOGP] Report Map OK: fields=%u reportIds=%u.",
-                static_cast<unsigned>(info.fieldCount),
-                static_cast<unsigned>(info.hasReportIds));
+        LogInfo("[BLE-HOGP] Report Map OK: fields=%u reportIds=%u.", info.fieldCount, info.hasReportIds);
     } else {
-        LogInfo("[BLE-HOGP] Report map not usable (%u bytes); using the built-in decoders.",
-                static_cast<unsigned>(len));
+        LogInfo("[BLE-HOGP] Report map not usable (%u bytes); using the built-in decoders.", len);
     }
 }
 
@@ -242,7 +239,6 @@ static void StartGatt() {
     g_gatt.SetCallbacks(SendAtt, GattMapCb, GattReportCb);
     g_gatt.Start();
     g_state = BLE_GATT;
-    
 }
 
 static void GattReportCb(const u8* report, u16 len) {
@@ -374,8 +370,7 @@ static void SendPairingRequest() {
 
 static void HandleLeSignaling(const u8* pdu, u16 len) {
     if (len < 4u) return;
-    LogInfo("[BLE] Signaling request 0x%02X (%u bytes).",
-            static_cast<unsigned>(pdu[0]), static_cast<unsigned>(len));
+    LogInfo("[BLE] Signaling request 0x%02X (%u bytes).", pdu[0], len);
     if (pdu[0] == 0x12u && len >= 12u) {
         const u16 minInt  = BleReadLe16(pdu + 4);
         const u16 maxInt  = BleReadLe16(pdu + 6);
@@ -386,9 +381,7 @@ static void HandleLeSignaling(const u8* pdu, u16 len) {
                         static_cast<u32>(timeout) * 4u > (latency + 1u) * static_cast<u32>(maxInt);
         const u8 rsp[6] = { 0x13u, pdu[1], 0x02u, 0x00u, static_cast<u8>(ok ? 0u : 1u), 0x00u };
         g_sendL2cap(g_handle, L2CAP_CID_LE_SIGNALING, rsp, sizeof(rsp));
-        LogInfo("[BLE] Connection timing %u-%u, latency %u, timeout %u: %s.",
-                static_cast<unsigned>(minInt), static_cast<unsigned>(maxInt),
-                static_cast<unsigned>(latency), static_cast<unsigned>(timeout),
+        LogInfo("[BLE] Connection timing %u-%u, latency %u, timeout %u: %s.", minInt, maxInt, latency, timeout,
                 ok ? "accepted" : "rejected");
         if (ok) {
             u8 params[14];
@@ -456,7 +449,7 @@ static void HandleSmp(const u8* pdu, u16 len) {
         g_ltkEdiv = static_cast<u16>(pdu[1] | (static_cast<u16>(pdu[2]) << 8));
         memcpy(g_ltkRand, pdu + 3, 8);
     } else if (code == SMP_PAIRING_FAILED && len >= 2u) {
-        LogError("[BLE-SMP] Pairing failed reason=0x%02X.", static_cast<unsigned>(pdu[1]));
+        LogError("[BLE-SMP] Pairing failed reason=0x%02X.", pdu[1]);
         if (g_handle != 0u) {
             u8 disc[3];
             PutLe16(disc, g_handle);
@@ -467,9 +460,7 @@ static void HandleSmp(const u8* pdu, u16 len) {
     }
 }
 
-void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd,
-                          BleHogpSendL2capFn sendL2cap,
-                          BleHogpSendHciWaitFn sendWait) {
+void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd, BleHogpSendL2capFn sendL2cap, BleHogpSendHciWaitFn sendWait) {
     g_sendCmd = sendCmd;
     g_sendL2cap = sendL2cap;
     g_sendWait = sendWait;
@@ -572,7 +563,6 @@ bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const cha
         if (g_sendWait(HCI_OP_READ_BD_ADDR, 0, 0, evt, sizeof(evt), &evtLen, 2000) &&
             evtLen >= 12u && evt[0] == HCI_EVT_COMMAND_COMPLETE && evt[5] == 0x00u) {
             memcpy(g_localAddr, &evt[6], 6);
-            
         }
     }
 
@@ -607,9 +597,8 @@ bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const cha
     }
 
     g_state = BLE_CONNECTING;
-    LogInfo("[BLE-HOGP] Connecting to %02X:%02X:%02X:%02X:%02X:%02X (type=%u).",
-            addr[5], addr[4], addr[3], addr[2], addr[1], addr[0],
-            static_cast<unsigned>(addrType));
+    LogInfo("[BLE-HOGP] Connecting to %02X:%02X:%02X:%02X:%02X:%02X (type=%u).", addr[5], addr[4], addr[3], addr[2],
+            addr[1], addr[0], addrType);
     return true;
 }
 
@@ -629,13 +618,8 @@ bool BleHogp_GetConnectedMac(char outMac[18]) {
     if (!outMac) return false;
     outMac[0] = '\0';
     if (!BleHogp_IsConnected() && !BleHogp_IsPadReady()) return false;
-    _snprintf(outMac, 18, "%02X:%02X:%02X:%02X:%02X:%02X",
-              static_cast<unsigned>(g_peerAddr[5]),
-              static_cast<unsigned>(g_peerAddr[4]),
-              static_cast<unsigned>(g_peerAddr[3]),
-              static_cast<unsigned>(g_peerAddr[2]),
-              static_cast<unsigned>(g_peerAddr[1]),
-              static_cast<unsigned>(g_peerAddr[0]));
+    _snprintf(outMac, 18, "%02X:%02X:%02X:%02X:%02X:%02X", g_peerAddr[5], g_peerAddr[4], g_peerAddr[3], g_peerAddr[2],
+              g_peerAddr[1], g_peerAddr[0]);
     outMac[17] = '\0';
     return true;
 }
@@ -656,10 +640,9 @@ u32 BleHogp_GetReportCount() {
 
 static void HandleConnectionComplete(const u8* evt, u16 len, bool enhanced) {
     const u8 status = evt[3];
-    const u16 handle = static_cast<u16>((static_cast<u16>(evt[4]) |
-                        (static_cast<u16>(evt[5]) << 8)) & 0x0FFFu);
+    const u16 handle = static_cast<u16>((static_cast<u16>(evt[4]) | (static_cast<u16>(evt[5]) << 8)) & 0x0FFFu);
     if (status != 0x00u || handle == 0u) {
-        LogError("[BLE-HOGP] Connection failed, status=0x%02X.", static_cast<unsigned>(status));
+        LogError("[BLE-HOGP] Connection failed, status=0x%02X.", status);
         g_state = BLE_IDLE;
         g_handle = 0;
         return;
@@ -681,8 +664,7 @@ static void HandleConnectionComplete(const u8* evt, u16 len, bool enhanced) {
     g_gotPeerConfirm = false;
     g_padReady = false;
 
-    LogInfo("[BLE-HOGP] Connected, handle=0x%04X role=%u enhanced=%u.",
-            static_cast<unsigned>(g_handle), static_cast<unsigned>(evt[6]), enhanced ? 1u : 0u);
+    LogInfo("[BLE-HOGP] Connected, handle=0x%04X role=%u enhanced=%u.", g_handle, evt[6], enhanced ? 1u : 0u);
 
     if (g_haveLtk) {
         StartEncryption();
@@ -696,11 +678,9 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
     const u8 code = evt[0];
 
     if (code == HCI_EVT_DISCONNECTION_COMPLETE && len >= 6u) {
-        const u16 handle = static_cast<u16>((static_cast<u16>(evt[3]) |
-                            (static_cast<u16>(evt[4]) << 8)) & 0x0FFFu);
+        const u16 handle = static_cast<u16>((static_cast<u16>(evt[3]) | (static_cast<u16>(evt[4]) << 8)) & 0x0FFFu);
         if (handle == g_handle && g_handle != 0u) {
-            LogInfo("[BLE-HOGP] Disconnected, handle=0x%04X reason=0x%02X.",
-                    static_cast<unsigned>(g_handle), static_cast<unsigned>(evt[5]));
+            LogInfo("[BLE-HOGP] Disconnected, handle=0x%04X reason=0x%02X.", g_handle, evt[5]);
             BleHogp_Reset();
             return true;
         }
@@ -708,17 +688,15 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
     }
 
     if (code == HCI_EVT_ENCRYPTION_CHANGE && len >= 6u) {
-        const u16 handle = static_cast<u16>((static_cast<u16>(evt[3]) |
-                            (static_cast<u16>(evt[4]) << 8)) & 0x0FFFu);
+        const u16 handle = static_cast<u16>((static_cast<u16>(evt[3]) | (static_cast<u16>(evt[4]) << 8)) & 0x0FFFu);
         if (handle != g_handle || g_handle == 0u) return false;
 
         if (evt[2] == 0x00u && evt[5] != 0x00u) {
-            LogInfo("[BLE-HOGP] Link encrypted (handle=0x%04X).", static_cast<unsigned>(handle));
+            LogInfo("[BLE-HOGP] Link encrypted (handle=0x%04X).", handle);
             g_encrypted = true;
             if (!g_pairing) StartGatt();
         } else {
-            LogError("[BLE-HOGP] Encryption failed, status=0x%02X enc=%u.",
-                     static_cast<unsigned>(evt[2]), static_cast<unsigned>(evt[5]));
+            LogError("[BLE-HOGP] Encryption failed, status=0x%02X enc=%u.", evt[2], evt[5]);
             if (g_haveLtk) {
                 g_haveLtk = false;
                 BleHogp_ClearBond(g_peerAddr);
@@ -733,18 +711,17 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
     }
 
     if (code == HCI_EVT_COMMAND_COMPLETE && len >= 6u) {
-        const u16 opcode = static_cast<u16>(static_cast<u16>(evt[3]) |
-                          (static_cast<u16>(evt[4]) << 8));
+        const u16 opcode = static_cast<u16>(static_cast<u16>(evt[3]) | (static_cast<u16>(evt[4]) << 8));
         if (opcode == HCI_OP_LE_CREATE_CONNECTION && g_state == BLE_CONNECTING) {
             if (evt[5] != 0x00u) {
-                LogError("[BLE-HOGP] LE_Create_Connection status=0x%02X.", static_cast<unsigned>(evt[5]));
+                LogError("[BLE-HOGP] LE_Create_Connection status=0x%02X.", evt[5]);
                 BleHogp_Reset();
             }
             return true;
         }
         if (opcode == HCI_OP_LE_START_ENCRYPTION) {
             if (evt[5] != 0x00u) {
-                LogError("[BLE-HOGP] LE_Start_Encryption status=0x%02X.", static_cast<unsigned>(evt[5]));
+                LogError("[BLE-HOGP] LE_Start_Encryption status=0x%02X.", evt[5]);
                 BleHogp_Reset();
             }
             return true;
@@ -753,11 +730,10 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
     }
 
     if (code == HCI_EVT_COMMAND_STATUS && len >= 6u) {
-        const u16 opcode = static_cast<u16>(static_cast<u16>(evt[4]) |
-                          (static_cast<u16>(evt[5]) << 8));
+        const u16 opcode = static_cast<u16>(static_cast<u16>(evt[4]) | (static_cast<u16>(evt[5]) << 8));
         if (opcode == HCI_OP_LE_CREATE_CONNECTION && g_state == BLE_CONNECTING) {
             if (evt[2] != 0x00u) {
-                LogError("[BLE-HOGP] LE_Create_Connection status=0x%02X.", static_cast<unsigned>(evt[2]));
+                LogError("[BLE-HOGP] LE_Create_Connection status=0x%02X.", evt[2]);
                 BleHogp_Reset();
             }
             return true;
@@ -783,12 +759,11 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
         memcpy(reply, evt + 3, 10);
         g_sendCmd(HCI_OP_LE_PARAM_REQUEST_REPLY, reply, sizeof(reply));
         LogInfo("[BLE] Timing request %u-%u from the link layer accepted.",
-                static_cast<unsigned>(BleReadLe16(evt + 5)), static_cast<unsigned>(BleReadLe16(evt + 7)));
+                (BleReadLe16(evt + 5)), (BleReadLe16(evt + 7)));
         return true;
     }
     if ((sub == LE_SUBEVT_CONN_UPDATE_COMPLETE || sub == LE_SUBEVT_REMOTE_FEATURES) && len >= 6u) {
-        const u16 handle = static_cast<u16>((static_cast<u16>(evt[4]) |
-                            (static_cast<u16>(evt[5]) << 8)) & 0x0FFFu);
+        const u16 handle = static_cast<u16>((static_cast<u16>(evt[4]) | (static_cast<u16>(evt[5]) << 8)) & 0x0FFFu);
         if (handle == g_handle && g_handle != 0u) {
             return true;
         }
@@ -800,8 +775,7 @@ void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len) {
     if (handle != g_handle || !payload || len == 0u) return;
 
     if (pbFlag == 0x01u) {
-        if (!g_rxActive || g_rxExpected == 0u ||
-            static_cast<u32>(g_rxLen) + len > sizeof(g_rxBuf)) {
+        if (!g_rxActive || g_rxExpected == 0u || static_cast<u32>(g_rxLen) + len > sizeof(g_rxBuf)) {
             g_rxActive = false;
             g_rxLen = 0;
             g_rxExpected = 0;
@@ -816,20 +790,18 @@ void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len) {
         g_rxExpected = 0;
         memcpy(g_rxBuf, payload, len);
         if (g_rxLen >= 4u) {
-            const u16 l2Len = static_cast<u16>(static_cast<u16>(g_rxBuf[0]) |
-                              (static_cast<u16>(g_rxBuf[1]) << 8));
+            const u16 l2Len = static_cast<u16>(static_cast<u16>(g_rxBuf[0]) | (static_cast<u16>(g_rxBuf[1]) << 8));
             g_rxExpected = static_cast<u16>(4u + l2Len);
         }
     }
 
     if (g_rxExpected >= 4u && g_rxLen >= g_rxExpected) {
-        const u16 cid = static_cast<u16>(static_cast<u16>(g_rxBuf[2]) |
-                        (static_cast<u16>(g_rxBuf[3]) << 8));
+        const u16 cid = static_cast<u16>(static_cast<u16>(g_rxBuf[2]) | (static_cast<u16>(g_rxBuf[3]) << 8));
         const u8* data = g_rxBuf + 4;
         const u16 dataLen = static_cast<u16>(g_rxExpected - 4u);
         if (cid == L2CAP_CID_ATT) {
             if (dataLen != 0u && (data[0] & 0x41u) == 0u) {
-                LogInfo("[BLE] ATT request 0x%02X from the controller.", static_cast<unsigned>(data[0]));
+                LogInfo("[BLE] ATT request 0x%02X from the controller.", data[0]);
             }
             g_gatt.OnPdu(data, dataLen);
         } else if (cid == L2CAP_CID_LE_SIGNALING && g_sendL2cap && g_sendCmd) {

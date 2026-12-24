@@ -4,7 +4,6 @@
 #include <string.h>
 
 namespace {
-
 static const int kSbcBlocks   = 16;
 static const int kSbcSubbands = 8;
 static const int kSbcChannels = 2;
@@ -73,9 +72,7 @@ static void EnsureSbcTablesInit() {
     const float kPiDiv8 = 3.14159265358979f / 8.0f;
     for (int i = 0; i < 8; ++i) {
         for (int k = 0; k < 16; ++k) {
-            g_cosMatrix8[i][k] = static_cast<float>(
-                cos((static_cast<double>(i) + 0.5) * (static_cast<double>(k) - 4.0) * static_cast<double>(kPiDiv8))
-            );
+            g_cosMatrix8[i][k] = static_cast<float>(cos((static_cast<double>(i) + 0.5) * (static_cast<double>(k) - 4.0) * static_cast<double>(kPiDiv8)));
         }
     }
     for (int sf = 0; sf < 16; ++sf) {
@@ -124,7 +121,6 @@ struct BitWriter {
         }
     }
 };
-
 }
 
 SbcEncoder::SbcEncoder()

@@ -12,7 +12,6 @@ extern "C" {
 }
 
 namespace {
-
 const DWORD kXNotifyQueueUI = 656; // xam.xex
 const long  kMaxLogSize = 256 * 1024;
 
@@ -42,7 +41,6 @@ void WriteLine(const char* level, const char* fmt, va_list args) {
     }
     LeaveCriticalSection(&g_lock);
 }
-
 } // namespace
 
 void LogInitEarly() {

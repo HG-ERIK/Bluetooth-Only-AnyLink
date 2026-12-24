@@ -61,22 +61,17 @@ void HciUsb_InitIfInfo(HciUsbIfInfo* info);
 bool HciUsb_IsAllowlistedAdapter(u16 vid, u16 pid);
 u32  HciUsb_AllowlistQuirks(u16 vid, u16 pid);
 
-bool HciUsb_IsExcludedInterface(u16 vid, u16 pid, u8 devClass, u8 devSub, u8 devProto,
-                                u8 ifClass, u8 ifSub, u8 ifProto,
+bool HciUsb_IsExcludedInterface(u16 vid, u16 pid, u8 devClass, u8 devSub, u8 devProto, u8 ifClass, u8 ifSub, u8 ifProto,
                                 bool allowMicrosoftHidOrXid);
 
-bool HciUsb_MatchesInterface(u16 vid, u16 pid, u8 ifClass, u8 ifSub, u8 ifProto,
-                             u8 altSetting, u8* outSource);
+bool HciUsb_MatchesInterface(u16 vid, u16 pid, u8 ifClass, u8 ifSub, u8 ifProto, u8 altSetting, u8* outSource);
 
-bool HciUsb_ParseConfigDescriptor(const u8* cfg, u16 len, u16 vid, u16 pid,
-                                  u8 wantIf, u8 wantAlt, HciUsbIfInfo* out);
+bool HciUsb_ParseConfigDescriptor(const u8* cfg, u16 len, u16 vid, u16 pid, u8 wantIf, u8 wantAlt, HciUsbIfInfo* out);
 bool HciUsb_ValidateAllowlistInterface(const HciUsbIfInfo& info, u16 vid, u16 pid);
 
 u32 HciUsb_CommandTimeoutMs(u16 opcode, u32 quirks, u32 overrideMs);
 
-void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen,
-                         HciUsbAclEmitFn emit, void* ctx);
+void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen, HciUsbAclEmitFn emit, void* ctx);
 
 void HciUsb_EvtReasmReset(HciUsbEvtReassembler* r);
-void HciUsb_EvtReasmFeed(HciUsbEvtReassembler* r, const u8* chunk, u16 chunkLen,
-                         HciUsbEvtEmitFn emit, void* ctx);
+void HciUsb_EvtReasmFeed(HciUsbEvtReassembler* r, const u8* chunk, u16 chunkLen, HciUsbEvtEmitFn emit, void* ctx);

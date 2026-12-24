@@ -1,7 +1,6 @@
 #include "bt_chipset_db.h"
 
 namespace {
-
 const BtAdapterProfile kKnownAdapters[] = {
     { 0x0A12, 0x0001, CHIPSET_CSR, "CSR8510 A10 / Clon Genérico BT 4.0",
       BT_QUIRK_CSR_FAKE_CLONE | BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
@@ -73,14 +72,12 @@ const BtAdapterProfile kKnownAdapters[] = {
       BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
       nullptr }
 };
-
 }
 
 bool IsKnownBtAdapter(u16 vendorId, u16 productId) {
     const unsigned int count = sizeof(kKnownAdapters) / sizeof(kKnownAdapters[0]);
     for (unsigned int i = 0; i < count; ++i) {
-        if (kKnownAdapters[i].vendorId == vendorId &&
-            kKnownAdapters[i].productId == productId) {
+        if (kKnownAdapters[i].vendorId == vendorId && kKnownAdapters[i].productId == productId) {
             return true;
         }
     }
@@ -90,8 +87,7 @@ bool IsKnownBtAdapter(u16 vendorId, u16 productId) {
 BtAdapterProfile ResolveBtAdapterProfile(u16 vendorId, u16 productId) {
     const unsigned int count = sizeof(kKnownAdapters) / sizeof(kKnownAdapters[0]);
     for (unsigned int i = 0; i < count; ++i) {
-        if (kKnownAdapters[i].vendorId == vendorId &&
-            kKnownAdapters[i].productId == productId) {
+        if (kKnownAdapters[i].vendorId == vendorId && kKnownAdapters[i].productId == productId) {
             return kKnownAdapters[i];
         }
     }

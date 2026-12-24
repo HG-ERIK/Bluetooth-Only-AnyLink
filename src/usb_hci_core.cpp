@@ -3,7 +3,6 @@
 #include <string.h>
 
 namespace {
-
 struct HciAllowEntry {
     u16 vid;
     u16 pid;
@@ -38,8 +37,7 @@ static const HciAllowEntry* FindAllowEntry(u16 vid, u16 pid) {
 
 static void ConsiderInterface(const HciUsbIfInfo& cur, u16 vid, u16 pid,
                               u8 wantIf, u8 wantAlt, HciUsbIfInfo& best, int& bestScore) {
-    const bool excluded = HciUsb_IsExcludedInterface(vid, pid, 0u, 0u, 0u,
-                                                     cur.interfaceClass, cur.interfaceSubClass,
+    const bool excluded = HciUsb_IsExcludedInterface(vid, pid, 0u, 0u, 0u, cur.interfaceClass, cur.interfaceSubClass,
                                                      cur.interfaceProtocol, false);
     if (excluded) return;
     const bool classMatch = (cur.interfaceClass == 0xE0u && cur.interfaceSubClass == 0x01u &&
@@ -69,7 +67,6 @@ static void ConsiderInterface(const HciUsbIfInfo& cur, u16 vid, u16 pid,
         bestScore = score;
     }
 }
-
 }
 
 bool HciUsb_IsAllowlistedAdapter(u16 vid, u16 pid) {
@@ -85,8 +82,7 @@ u32 HciUsb_AllowlistQuirks(u16 vid, u16 pid) {
     return q;
 }
 
-bool HciUsb_IsExcludedInterface(u16 vid, u16 pid, u8 devClass, u8 devSub, u8 devProto,
-                                u8 ifClass, u8 ifSub, u8 ifProto,
+bool HciUsb_IsExcludedInterface(u16 vid, u16 pid, u8 devClass, u8 devSub, u8 devProto, u8 ifClass, u8 ifSub, u8 ifProto,
                                 bool allowMicrosoftHidOrXid) {
     (void)devSub; (void)devProto; (void)ifSub; (void)ifProto;
     if (vid == 0x045Eu && !allowMicrosoftHidOrXid) return true;
@@ -97,8 +93,7 @@ bool HciUsb_IsExcludedInterface(u16 vid, u16 pid, u8 devClass, u8 devSub, u8 dev
     return false;
 }
 
-bool HciUsb_MatchesInterface(u16 vid, u16 pid, u8 ifClass, u8 ifSub, u8 ifProto,
-                             u8 altSetting, u8* outSource) {
+bool HciUsb_MatchesInterface(u16 vid, u16 pid, u8 ifClass, u8 ifSub, u8 ifProto, u8 altSetting, u8* outSource) {
     (void)altSetting;
     if (vid == 0x045Eu) return false;
     if (HciUsb_IsExcludedInterface(vid, pid, 0u, 0u, 0u, ifClass, ifSub, ifProto, false)) {
@@ -124,15 +119,13 @@ void HciUsb_InitIfInfo(HciUsbIfInfo* info) {
 
 bool HciUsb_ValidateAllowlistInterface(const HciUsbIfInfo& info, u16 vid, u16 pid) {
     if (!info.valid) return false;
-    if (HciUsb_IsExcludedInterface(vid, pid, 0u, 0u, 0u, info.interfaceClass,
-                                   info.interfaceSubClass, info.interfaceProtocol, false)) {
+    if (HciUsb_IsExcludedInterface(vid, pid, 0u, 0u, 0u, info.interfaceClass, info.interfaceSubClass, info.interfaceProtocol, false)) {
         return false;
     }
     return info.hasIntrIn && info.hasBulkIn && info.hasBulkOut;
 }
 
-bool HciUsb_ParseConfigDescriptor(const u8* cfg, u16 len, u16 vid, u16 pid,
-                                  u8 wantIf, u8 wantAlt, HciUsbIfInfo* out) {
+bool HciUsb_ParseConfigDescriptor(const u8* cfg, u16 len, u16 vid, u16 pid, u8 wantIf, u8 wantAlt, HciUsbIfInfo* out) {
     if (!out) return false;
     HciUsb_InitIfInfo(out);
     if (!cfg || len < 9u || cfg[0] < 9u || cfg[1] != 0x02u) return false;
@@ -239,8 +232,7 @@ static bool HciCore_AllZero(const u8* p, u16 n) {
     return true;
 }
 
-void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen,
-                         HciUsbAclEmitFn emit, void* ctx) {
+void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen, HciUsbAclEmitFn emit, void* ctx) {
     if (!r || !chunk || chunkLen == 0u) return;
     const u16 cap = static_cast<u16>(sizeof(r->buf));
     u16 pos = 0u;
@@ -316,8 +308,7 @@ void HciUsb_EvtReasmReset(HciUsbEvtReassembler* r) {
     r->len = 0u;
 }
 
-void HciUsb_EvtReasmFeed(HciUsbEvtReassembler* r, const u8* chunk, u16 chunkLen,
-                         HciUsbEvtEmitFn emit, void* ctx) {
+void HciUsb_EvtReasmFeed(HciUsbEvtReassembler* r, const u8* chunk, u16 chunkLen, HciUsbEvtEmitFn emit, void* ctx) {
     if (!r || !chunk || chunkLen == 0u) return;
     if (r->len == 0u) {
         while (chunkLen > 0u && chunk[0] == 0x00u) {

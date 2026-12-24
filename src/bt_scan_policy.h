@@ -20,8 +20,7 @@ struct BtScanPolicy {
                                bool inquiryActive, bool scoConnected, bool audioBusy,
                                bool hidPagePending, bool bleScanning, unsigned retryMs) {
         if (!bleEnabled || bleScanning) return false;
-        if (RadioBusy(bleHogpActive, streamActive, inquiryActive,
-                      scoConnected, audioBusy, hidPagePending)) return false;
+        if (RadioBusy(bleHogpActive, streamActive, inquiryActive, scoConnected, audioBusy, hidPagePending)) return false;
         return retryMs >= 5000u;
     }
 

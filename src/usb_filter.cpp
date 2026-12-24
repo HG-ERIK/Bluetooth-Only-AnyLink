@@ -5,22 +5,18 @@ static bool UsbFilter_Is24GHzDongle(u16 vid, u16 pid, u8 devClass) {
     if (vid == 0x045Eu) return false;
     if (vid == 0x2563u && pid == 0x0404u) return true;
     if (vid == 0x3537u &&
-        (pid == 0x100Au || pid == 0x100Bu || pid == 0x100Cu ||
-         pid == 0x1034u || pid == 0x1035u || pid == 0x103Eu || pid == 0x10B8u)) {
+        (pid == 0x100Au || pid == 0x100Bu || pid == 0x100Cu || pid == 0x1034u || pid == 0x1035u || pid == 0x103Eu || pid == 0x10B8u)) {
         return true;
     }
     if (vid == 0x04B4u && pid == 0x2412u) return true;
-    if (vid == 0x37D7u &&
-        (pid == 0x2401u || pid == 0x2501u || pid == 0x2502u)) {
+    if (vid == 0x37D7u && (pid == 0x2401u || pid == 0x2501u || pid == 0x2502u)) {
         return true;
     }
-    if (vid == 0x20BCu &&
-        (pid == 0x5134u || pid == 0x514Au || pid == 0x5500u || pid == 0x9100u)) {
+    if (vid == 0x20BCu && (pid == 0x5134u || pid == 0x514Au || pid == 0x5500u || pid == 0x9100u)) {
         return true;
     }
     if (vid == 0x2F24u) return true;
-    if (vid == 0x2DC8u &&
-        (pid == 0x3106u || pid == 0x3107u || pid == 0x3109u || pid == 0x310Au)) {
+    if (vid == 0x2DC8u && (pid == 0x3106u || pid == 0x3107u || pid == 0x3109u || pid == 0x310Au)) {
         return true;
     }
     if (devClass == 0xEFu) return true;
@@ -31,21 +27,17 @@ bool UsbFilter_IsColdBoot24GHzAllowlisted(u16 vid, u16 pid) {
     if (vid == 0x045Eu) return false;
     if (vid == 0x2563u && pid == 0x0404u) return true;
     if (vid == 0x3537u &&
-        (pid == 0x100Au || pid == 0x100Bu || pid == 0x100Cu ||
-         pid == 0x1034u || pid == 0x1035u || pid == 0x103Eu || pid == 0x10B8u)) {
+        (pid == 0x100Au || pid == 0x100Bu || pid == 0x100Cu || pid == 0x1034u || pid == 0x1035u || pid == 0x103Eu || pid == 0x10B8u)) {
         return true;
     }
     if (vid == 0x04B4u && pid == 0x2412u) return true;
-    if (vid == 0x37D7u &&
-        (pid == 0x2401u || pid == 0x2501u || pid == 0x2502u)) {
+    if (vid == 0x37D7u && (pid == 0x2401u || pid == 0x2501u || pid == 0x2502u)) {
         return true;
     }
-    if (vid == 0x20BCu &&
-        (pid == 0x5134u || pid == 0x514Au || pid == 0x5500u || pid == 0x9100u)) {
+    if (vid == 0x20BCu && (pid == 0x5134u || pid == 0x514Au || pid == 0x5500u || pid == 0x9100u)) {
         return true;
     }
-    if (vid == 0x2DC8u &&
-        (pid == 0x3106u || pid == 0x3107u || pid == 0x3109u || pid == 0x310Au)) {
+    if (vid == 0x2DC8u && (pid == 0x3106u || pid == 0x3107u || pid == 0x3109u || pid == 0x310Au)) {
         return true;
     }
     return false;
@@ -90,8 +82,7 @@ bool UsbFilter_IsAicSemiStorage(u16 vid, u16 pid, u8 devClass) {
     if (vid == 0x368Bu && pid == 0x8D81u) {
         return (devClass == 0x08u || devClass == 0x00u || devClass == 0xEFu);
     }
-    if (vid == 0xA69Cu &&
-        (pid == 0x5721u || pid == 0x5723u || pid == 0x5724u)) {
+    if (vid == 0xA69Cu && (pid == 0x5721u || pid == 0x5723u || pid == 0x5724u)) {
         return true;
     }
     return false;
@@ -138,13 +129,8 @@ bool UsbFilter_IsKnownGamepadVid(u16 vid) {
     }
 }
 
-bool UsbFilter_ShouldClaim(
-    u16 vid, u16 pid,
-    u8 devClass,
-    u8 ifClass, u8 ifSubClass, u8 ifProtocol, u8 ifNumber,
-    bool genericMode,
-    bool isNotedAudio,
-    bool usbdSecPatchActive) {
+bool UsbFilter_ShouldClaim(u16 vid, u16 pid, u8 devClass, u8 ifClass, u8 ifSubClass, u8 ifProtocol, u8 ifNumber,
+                           bool genericMode, bool isNotedAudio, bool usbdSecPatchActive) {
     const bool isXinput = (ifClass == 0xFFu && ifSubClass == 0x5Du && ifProtocol == 0x01u);
     const bool isXid = (ifClass == 0x58u && ifSubClass == 0x42u);
 

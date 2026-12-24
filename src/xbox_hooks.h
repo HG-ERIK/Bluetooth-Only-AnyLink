@@ -41,12 +41,7 @@ void FlushPowerPCCache(void* address, u32 size);
 
 bool HasForeignHookAt(const void* targetAddress);
 
-bool InstallChainedTrampoline(
-    void* targetAddress,
-    void* detourFunction,
-    void* execStubBuffer,
-    u32 execStubWordCapacity,
-    TrampolineHookRecord& outRecord
-);
+bool InstallChainedTrampoline(void* targetAddress, void* detourFunction, void* execStubBuffer, u32 execStubWordCapacity,
+                              TrampolineHookRecord& outRecord);
 
 void RestoreChainedTrampoline(TrampolineHookRecord& record);

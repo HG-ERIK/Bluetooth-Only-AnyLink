@@ -6,7 +6,6 @@
 #include <string.h>
 
 namespace {
-
 bool IsActions(u16 vid, u16 pid) {
     if (vid == 0x10D7u && (pid == 0xB012u || pid == 0xB013u || pid == 0xB015u)) return true;
     return false;
@@ -30,8 +29,7 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
     legacy[0] = '\0';
     char path[320], root[260];
     bool found = false;
-    _snprintf(legacy, sizeof(legacy) - 1u, "bt_%04x_%04x_fw.bin",
-              static_cast<unsigned>(ctx->vendorId), static_cast<unsigned>(ctx->productId));
+    _snprintf(legacy, sizeof(legacy) - 1u, "bt_%04x_%04x_fw.bin", ctx->vendorId, ctx->productId);
     legacy[sizeof(legacy) - 1u] = '\0';
     found = FwStore_FindFirmware(ctx->appsDir, legacy, path, sizeof(path), root, sizeof(root));
     if (found) selected = legacy;
@@ -61,8 +59,7 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         return false;
     }
-    LogInfo("[BT-FW][GEN] Firmware %s (%u B) via 0xFC20 (streaming)...",
-            selected, static_cast<unsigned>(fw.size));
+    LogInfo("[BT-FW][GEN] Firmware %s (%u B) via 0xFC20 (streaming)...", selected, fw.size);
     const u32 totalFrags = (fw.size + 251u) / 252u;
     u8 evt[260]; u16 evtLen = 0;
     bool ok = true;
@@ -78,8 +75,7 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
         if (pos + static_cast<u32>(n) >= fw.size) indexByte |= 0x80u;
         params[0] = indexByte;
         memcpy(params + 1, chunk, n);
-        if (!BtChipset_SendHciWait(ctx, 0xFC20u, params, static_cast<u8>(n + 1u),
-                                   evt, sizeof(evt), &evtLen, 3000u)) {
+        if (!BtChipset_SendHciWait(ctx, 0xFC20u, params, static_cast<u8>(n + 1u), evt, sizeof(evt), &evtLen, 3000u)) {
             ok = false; break;
         }
         pos += static_cast<u32>(n);
@@ -88,8 +84,7 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
     if (!ok) {
         ctx->firmwareState = BTC_FW_FAILED;
         ctx->firmwareRequired = true;
-        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Could not send %s (%u frags)",
-                  selected, static_cast<unsigned>(totalFrags));
+        _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Could not send %s (%u frags)", selected, totalFrags);
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         return false;
     }
@@ -98,7 +93,6 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
     ctx->reason[0] = '\0';
     return true;
 }
-
 }
 
 bool BtGeneric_Match(const BtChipsetContext* ctx) {

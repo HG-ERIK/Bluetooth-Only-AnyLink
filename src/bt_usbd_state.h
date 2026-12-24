@@ -37,9 +37,7 @@ enum BtAddDpcAction {
     BT_ADD_DPC_REJECT = 2
 };
 
-static inline int BtUsbd_ClassifyAddInDpc(bool attached, uint32_t activeNode,
-                                          uint32_t newNode,
-                                          bool resetReenumPending,
+static inline int BtUsbd_ClassifyAddInDpc(bool attached, uint32_t activeNode, uint32_t newNode, bool resetReenumPending,
                                           bool removing, bool hciReady) {
     if (newNode == 0u) return BT_ADD_DPC_IGNORE;
     if (!attached || activeNode == 0u) return BT_ADD_DPC_ENQUEUE;

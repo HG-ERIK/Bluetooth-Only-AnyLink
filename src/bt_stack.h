@@ -153,8 +153,7 @@ enum AvdtpStage {
 struct BtStackTransport {
     bool (*sendHciCmd)(u16 opcode, const u8* params, u8 paramLen);
     bool (*sendAclData)(const u8* data, u16 len);
-    bool (*sendHciCmdWait)(u16 opcode, const u8* params, u8 paramLen,
-                           u8* outEvt, u16 outCap, u16* outLen,
+    bool (*sendHciCmdWait)(u16 opcode, const u8* params, u8 paramLen, u8* outEvt, u16 outCap, u16* outLen,
                            unsigned int timeoutMs);
 };
 

@@ -10,7 +10,6 @@
 #include <xtl.h>
 
 namespace {
-
 static inline u16 HidLe16(u16 v) {
     return static_cast<u16>((v >> 8) | (v << 8));
 }
@@ -231,22 +230,14 @@ static void ApplyCodKind(BtHidSlot& s) {
     if (s.classOfDevice == 0u) return;
     const u32 major = (s.classOfDevice >> 8) & 0x1Fu;
     if (major != 0x05u) return;
-    if (ContainsNoCaseAscii(s.remoteName, "gamepad") ||
-        ContainsNoCaseAscii(s.remoteName, "game pad") ||
-        ContainsNoCaseAscii(s.remoteName, "controller") ||
-        ContainsNoCaseAscii(s.remoteName, "joystick") ||
-        ContainsNoCaseAscii(s.remoteName, "ipega") ||
-        ContainsNoCaseAscii(s.remoteName, "PG-") ||
-        ContainsNoCaseAscii(s.remoteName, "gamesir") ||
-        ContainsNoCaseAscii(s.remoteName, "easysmx") ||
-        ContainsNoCaseAscii(s.remoteName, "x05") ||
-        ContainsNoCaseAscii(s.remoteName, "direwolf") ||
-        ContainsNoCaseAscii(s.remoteName, "8bitdo") ||
-        ContainsNoCaseAscii(s.remoteName, "dualshock") ||
-        ContainsNoCaseAscii(s.remoteName, "dualsense") ||
-        ContainsNoCaseAscii(s.remoteName, "playstation") ||
-        ContainsNoCaseAscii(s.remoteName, "xbox") ||
-        ContainsNoCaseAscii(s.remoteName, "pro controller") ||
+    if (ContainsNoCaseAscii(s.remoteName, "gamepad") || ContainsNoCaseAscii(s.remoteName, "game pad") ||
+        ContainsNoCaseAscii(s.remoteName, "controller") || ContainsNoCaseAscii(s.remoteName, "joystick") ||
+        ContainsNoCaseAscii(s.remoteName, "ipega") || ContainsNoCaseAscii(s.remoteName, "PG-") ||
+        ContainsNoCaseAscii(s.remoteName, "gamesir") || ContainsNoCaseAscii(s.remoteName, "easysmx") ||
+        ContainsNoCaseAscii(s.remoteName, "x05") || ContainsNoCaseAscii(s.remoteName, "direwolf") ||
+        ContainsNoCaseAscii(s.remoteName, "8bitdo") || ContainsNoCaseAscii(s.remoteName, "dualshock") ||
+        ContainsNoCaseAscii(s.remoteName, "dualsense") || ContainsNoCaseAscii(s.remoteName, "playstation") ||
+        ContainsNoCaseAscii(s.remoteName, "xbox") || ContainsNoCaseAscii(s.remoteName, "pro controller") ||
         ContainsNoCaseAscii(s.remoteName, "switch")) {
         s.info.kind = HID_KIND_GAMEPAD;
         return;
@@ -287,8 +278,7 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x054Cu;
         info.pid      = 0x0CE6u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "Wireless Controller") ||
-               ContainsNoCaseAscii(name, "DualShock 4")) {
+    } else if (ContainsNoCaseAscii(name, "Wireless Controller") || ContainsNoCaseAscii(name, "DualShock 4")) {
         info.brand    = HID_BRAND_SONY;
         info.model    = HID_MODEL_PS4_DS4;
         info.protocol = HID_PROTO_PS4;
@@ -296,8 +286,7 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x054Cu;
         info.pid      = 0x09CCu;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "PLAYSTATION") ||
-               ContainsNoCaseAscii(name, "DualShock 3") ||
+    } else if (ContainsNoCaseAscii(name, "PLAYSTATION") || ContainsNoCaseAscii(name, "DualShock 3") ||
                ContainsNoCaseAscii(name, "SIXAXIS")) {
         info.brand    = HID_BRAND_SONY;
         info.model    = HID_MODEL_PS3_DS3;
@@ -306,8 +295,7 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x054Cu;
         info.pid      = 0x0268u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "RVL-CNT-01") &&
-               !ContainsNoCaseAscii(name, "RVL-CNT-01-UC")) {
+    } else if (ContainsNoCaseAscii(name, "RVL-CNT-01") && !ContainsNoCaseAscii(name, "RVL-CNT-01-UC")) {
         info.brand    = HID_BRAND_NINTENDO;
         info.model    = HID_MODEL_WII_REMOTE;
         info.protocol = HID_PROTO_GENERIC;
@@ -315,8 +303,7 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x057Eu;
         info.pid      = 0x0306u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "Wii Remote") ||
-               ContainsNoCaseAscii(name, "Wiimote")) {
+    } else if (ContainsNoCaseAscii(name, "Wii Remote") || ContainsNoCaseAscii(name, "Wiimote")) {
         info.brand    = HID_BRAND_NINTENDO;
         info.model    = HID_MODEL_WII_REMOTE;
         info.protocol = HID_PROTO_GENERIC;
@@ -324,8 +311,7 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x057Eu;
         info.pid      = 0x0306u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "Pro Controller") ||
-               ContainsNoCaseAscii(name, "Joy-Con")) {
+    } else if (ContainsNoCaseAscii(name, "Pro Controller") || ContainsNoCaseAscii(name, "Joy-Con")) {
         info.brand    = HID_BRAND_NINTENDO;
         info.model    = ContainsNoCaseAscii(name, "Joy-Con") ? HID_MODEL_JOYCON : HID_MODEL_SWITCH_PRO;
         info.protocol = HID_PROTO_SWITCH;
@@ -333,20 +319,16 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x057Eu;
         info.pid      = 0x2009u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "Xbox Wireless") ||
-               ContainsNoCaseAscii(name, "Xbox Elite") ||
-               ContainsNoCaseAscii(name, "Xbox One") ||
-               ContainsNoCaseAscii(name, "Xbox Series")) {
+    } else if (ContainsNoCaseAscii(name, "Xbox Wireless") || ContainsNoCaseAscii(name, "Xbox Elite") ||
+               ContainsNoCaseAscii(name, "Xbox One") || ContainsNoCaseAscii(name, "Xbox Series")) {
         info.brand    = HID_BRAND_MICROSOFT;
         info.model    = HID_MODEL_XBOX_SERIES;
         info.protocol = HID_PROTO_GIP;
         info.family   = HID_FAMILY_XBOX_BT;
         info.vid      = 0x045Eu;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "Vader") ||
-               ContainsNoCaseAscii(name, "Flydigi") ||
-               ContainsNoCaseAscii(name, "Direwolf") ||
-               ContainsNoCaseAscii(name, "APEX")) {
+    } else if (ContainsNoCaseAscii(name, "Vader") || ContainsNoCaseAscii(name, "Flydigi") ||
+               ContainsNoCaseAscii(name, "Direwolf") || ContainsNoCaseAscii(name, "APEX")) {
         info.brand    = HID_BRAND_GENERIC;
         info.model    = HID_MODEL_GENERIC;
         info.protocol = HID_PROTO_GENERIC;
@@ -354,8 +336,7 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0xD7D7u;
         info.pid      = 0x0041u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "Xiaomi") ||
-               ContainsNoCaseAscii(name, "Mi Gamepad") ||
+    } else if (ContainsNoCaseAscii(name, "Xiaomi") || ContainsNoCaseAscii(name, "Mi Gamepad") ||
                ContainsNoCaseAscii(name, "Mi Bluetooth")) {
         info.brand    = HID_BRAND_GENERIC;
         info.model    = HID_MODEL_ANDROID;
@@ -363,12 +344,9 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x2717u;
         info.pid      = 0x3144u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "GameSir") ||
-               ContainsNoCaseAscii(name, "ipega") ||
-               ContainsNoCaseAscii(name, "PG-") ||
-               ContainsNoCaseAscii(name, "ShanWan") ||
-               ContainsNoCaseAscii(name, "Mocute") ||
-               ContainsNoCaseAscii(name, "Xbox")) {
+    } else if (ContainsNoCaseAscii(name, "GameSir") || ContainsNoCaseAscii(name, "ipega") ||
+               ContainsNoCaseAscii(name, "PG-") || ContainsNoCaseAscii(name, "ShanWan") ||
+               ContainsNoCaseAscii(name, "Mocute") || ContainsNoCaseAscii(name, "Xbox")) {
         if (ContainsNoCaseAscii(name, "GameSir")) info.brand = HID_BRAND_GAMESIR;
         else if (ContainsNoCaseAscii(name, "ipega") || ContainsNoCaseAscii(name, "PG-")) info.brand = HID_BRAND_IPEGA;
         else if (ContainsNoCaseAscii(name, "ShanWan")) info.brand = HID_BRAND_BROOK;
@@ -376,12 +354,9 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.model    = HID_MODEL_ANDROID;
         info.protocol = HID_PROTO_ANDROID;
         info.vid      = (info.brand == HID_BRAND_GAMESIR) ? 0x3537u
-                      : ((info.brand == HID_BRAND_IPEGA) ? 0x1949u
-                      : ((info.brand == HID_BRAND_BROOK) ? 0x2563u : 0u));
-    } else if (ContainsNoCaseAscii(name, "PLAYSTATION") ||
-               ContainsNoCaseAscii(name, "PS3") ||
-               ContainsNoCaseAscii(name, "DualShock 3") ||
-               ContainsNoCaseAscii(name, "SIXAXIS")) {
+                      : ((info.brand == HID_BRAND_IPEGA) ? 0x1949u : ((info.brand == HID_BRAND_BROOK) ? 0x2563u : 0u));
+    } else if (ContainsNoCaseAscii(name, "PLAYSTATION") || ContainsNoCaseAscii(name, "PS3") ||
+               ContainsNoCaseAscii(name, "DualShock 3") || ContainsNoCaseAscii(name, "SIXAXIS")) {
         info.brand    = HID_BRAND_SONY;
         info.model    = HID_MODEL_PS3_DS3;
         info.protocol = HID_PROTO_PS3;
@@ -389,8 +364,7 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
         info.vid      = 0x054Cu;
         info.pid      = 0x0268u;
         info.hasReportIds = 1u;
-    } else if (ContainsNoCaseAscii(name, "EasySMX") ||
-               ContainsNoCaseAscii(name, "X05")) {
+    } else if (ContainsNoCaseAscii(name, "EasySMX") || ContainsNoCaseAscii(name, "X05")) {
         info.brand    = HID_BRAND_GENERIC;
         info.model    = HID_MODEL_ANDROID;
         info.protocol = HID_PROTO_ANDROID;
@@ -445,8 +419,7 @@ static void NotifyDisconnected(const BtHidSlot& s) {
 static int FindSlotByHandle(u16 aclHandle) {
     if (aclHandle == 0u) return -1;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
-        if (InterlockedCompareExchange(&g_slots[i].active, 0, 0) != 0 &&
-            g_slots[i].aclHandle == aclHandle) {
+        if (g_slots[i].active != 0 && g_slots[i].aclHandle == aclHandle) {
             return i;
         }
     }
@@ -470,8 +443,7 @@ static bool SendSigPacket(u16 aclHandle, u8 code, u8 sigId, const u8* payload, u
     if (len > 0u && payload) {
         memcpy(buf + sizeof(BtHidSigHdr), payload, len);
     }
-    return g_tr.sendL2capData(aclHandle, L2CAP_CID_SIG, buf,
-                              static_cast<u16>(sizeof(BtHidSigHdr) + len));
+    return g_tr.sendL2capData(aclHandle, L2CAP_CID_SIG, buf, static_cast<u16>(sizeof(BtHidSigHdr) + len));
 }
 
 static void SendSdpHidQuery(BtHidSlot& s) {
@@ -529,8 +501,7 @@ static void ParseSdpHidRecord(BtHidSlot& s) {
                         repLen = HidReadBe16(&buf[j + 3u]);
                         repOff = static_cast<u16>(j + 5u);
                     }
-                    if (repLen >= 6u && repOff != 0u &&
-                        static_cast<u32>(repOff) + repLen <= len) {
+                    if (repLen >= 6u && repOff != 0u && static_cast<u32>(repOff) + repLen <= len) {
                         HidDeviceInfo parsedInfo;
                         memset(&parsedInfo, 0, sizeof(parsedInfo));
                         parsedInfo.vid = s.info.vid;
@@ -543,14 +514,12 @@ static void ParseSdpHidRecord(BtHidSlot& s) {
                             s.info = parsedInfo;
                             const bool switchDesc = InfoLooksLikeSwitchPro(s.info);
                             if (ContainsNoCaseAscii(s.remoteName, "ipega") ||
-                                ContainsNoCaseAscii(s.remoteName, "PG-") ||
-                                s.info.vid == 0x1949u) {
+                                ContainsNoCaseAscii(s.remoteName, "PG-") || s.info.vid == 0x1949u) {
                                 s.info.kind = HID_KIND_GAMEPAD;
                                 s.info.family = HID_FAMILY_GENERIC;
                                 s.info.protocol = HID_PROTO_ANDROID;
                                 s.info.brand = HID_BRAND_IPEGA;
-                            } else if (keepFamily != HID_FAMILY_GENERIC ||
-                                       keepBrand != HID_BRAND_GENERIC) {
+                            } else if (keepFamily != HID_FAMILY_GENERIC || keepBrand != HID_BRAND_GENERIC) {
                                 s.info.family   = keepFamily;
                                 s.info.brand    = keepBrand;
                                 s.info.model    = keepModel;
@@ -565,9 +534,8 @@ static void ParseSdpHidRecord(BtHidSlot& s) {
                                 s.info.vid      = 0x057Eu;
                                 s.info.pid      = 0x2009u;
                                 s.info.hasReportIds = 1u;
-                                
                             }
-                            
+
                             return;
                         }
                     }
@@ -575,7 +543,6 @@ static void ParseSdpHidRecord(BtHidSlot& s) {
             }
         }
     }
-    
 }
 
 static void StartHidChannels(int idx, BtHidSlot& s) {
@@ -584,7 +551,7 @@ static void StartHidChannels(int idx, BtHidSlot& s) {
         s.authRequested = true;
         s.stage = BTHID_STAGE_AUTH_WAIT;
         s.stageElapsedMs = 0u;
-        
+
         g_tr.requestAuth(s.aclHandle);
         return;
     }
@@ -680,12 +647,12 @@ static void SendPs4BtOutput(BtHidSlot& s, u8 left, u8 right, u8 playerIdx) {
 
 static void SendDs4BtAudio(BtHidSlot& s) {
     if (!g_tr.sendL2capData || s.intrDcid == 0u) return;
-    if (InterlockedCompareExchange(&g_btDs4AudioEnabled, 0, 0) == 0) return;
+    if (g_btDs4AudioEnabled == 0) return;
     if (s.info.family != HID_FAMILY_PS4) return;
 
-    const u8 right = static_cast<u8>((InterlockedCompareExchange(&s.targetRightMotor, 0, 0) >> 8) & 0xFFu);
-    const u8 left  = static_cast<u8>((InterlockedCompareExchange(&s.targetLeftMotor, 0, 0) >> 8) & 0xFFu);
-    const u8 pl    = static_cast<u8>(InterlockedCompareExchange(&s.targetPlayer, 0, 0) & 0x03u);
+    const u8 right = static_cast<u8>((s.targetRightMotor >> 8) & 0xFFu);
+    const u8 left  = static_cast<u8>((s.targetLeftMotor >> 8) & 0xFFu);
+    const u8 pl    = static_cast<u8>(s.targetPlayer & 0x03u);
 
     short pcm[256];
     size_t got = g_btAudioCapture
@@ -825,16 +792,16 @@ static void SendFamilyHandshake(BtHidSlot& s) {
     if (IsDs3Candidate(s) && s.ctrlDcid != 0u) {
         static const u8 kDs3BtEnable[6] = { 0x53u, 0xF4u, 0x42u, 0x03u, 0x00u, 0x00u };
         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs3BtEnable, sizeof(kDs3BtEnable));
-        const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
+        const LONG tp = s.targetPlayer;
         SendPs3OutputReport(s, 0u, 0u, static_cast<u8>(tp & 3));
     } else if (s.info.family == HID_FAMILY_PS4) {
-        const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
+        const LONG tp = s.targetPlayer;
         SendPs4BtOutput(s, 0u, 0u, static_cast<u8>(tp & 3));
     } else if (s.info.family == HID_FAMILY_PS5 && s.ctrlDcid != 0u) {
         static const u8 kDs5Feat[2] = { 0x43u, 0x05u };
         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs5Feat, sizeof(kDs5Feat));
     } else if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u) {
-        const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
+        const LONG tp = s.targetPlayer;
         bool ok = SendSwitchProSubcmd(s, 0x48u, 0x01u);
         if (!SendSwitchProSubcmd(s, 0x03u, 0x30u)) ok = false;
         if (!SendSwitchProSubcmd(s, 0x30u, static_cast<u8>(1u << (tp & 3)))) ok = false;
@@ -842,7 +809,7 @@ static void SendFamilyHandshake(BtHidSlot& s) {
             s.handshakeSent = false;
         }
     } else if (s.info.family == HID_FAMILY_WII_REMOTE && s.intrDcid != 0u) {
-        const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
+        const LONG tp = s.targetPlayer;
         const u8 led = static_cast<u8>((1u << (tp & 3)) << 4);
         const u8 out11[3] = { 0xA2u, 0x11u, led };
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, out11, sizeof(out11));
@@ -862,7 +829,7 @@ static void SendFamilyHandshake(BtHidSlot& s) {
 
 static void ActivateReadyIfOpen(int idx, BtHidSlot& s) {
     if (!s.intrLocalConf || !s.intrRemoteConf) return;
-    if (InterlockedCompareExchange(&s.ready, 0, 0) != 0) return;
+    if (s.ready != 0) return;
 
     SendFamilyHandshake(s);
 
@@ -875,18 +842,16 @@ static void ActivateReadyIfOpen(int idx, BtHidSlot& s) {
     s.stageElapsedMs = 0u;
     s.readyElapsedMs = 0u;
     s.wakeProbeSent  = false;
-    InterlockedExchange(&s.lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
-    InterlockedExchange(&s.ready, 1);
+    s.lastReportMs = static_cast<LONG>(AnyLink_NowMs());
+    s.ready = 1;
     InterlockedIncrement(&g_generation);
     if (!s.savedNotified) {
         s.savedNotified = true;
         PushPairedDevice(s);
     }
 
-    LogInfo("[BT-HID] slot %d ready: %s [%s] (family=%s fields=%u).",
-            idx, s.displayName, s.macStr,
-            Hid_FamilyName(s.info.family),
-            static_cast<unsigned>(s.info.fieldCount));
+    LogInfo("[BT-HID] slot %d ready: %s [%s] (family=%s fields=%u).", idx, s.displayName, s.macStr,
+            Hid_FamilyName(s.info.family), s.info.fieldCount);
     NotifyConnected(s);
 }
 
@@ -924,8 +889,7 @@ static void HandleSdpResponse(int idx, BtHidSlot& s, const u8* data, u16 len) {
             }
             const u16 contOff = static_cast<u16>(7u + byteCount);
             const u8 contLen  = (contOff < len) ? data[contOff] : 0u;
-            if (contLen > 0u && contLen <= 16u &&
-                static_cast<u16>(contOff + 1u + contLen) <= len &&
+            if (contLen > 0u && contLen <= 16u && static_cast<u16>(contOff + 1u + contLen) <= len &&
                 s.sdpContRounds < 4u) {
                 ++s.sdpContRounds;
                 s.sdpContLen = contLen;
@@ -1081,18 +1045,15 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
 
     if (!s.rawLogged) {
         s.rawLogged = true;
-        
     }
 
-    if (repLen >= 10u && rep[0] == 0x07u &&
-        (s.info.fieldCount == 0u || s.info.family == HID_FAMILY_GENERIC)) {
+    if (repLen >= 10u && rep[0] == 0x07u && (s.info.fieldCount == 0u || s.info.family == HID_FAMILY_GENERIC)) {
         if (s.info.kind != HID_KIND_GAMEPAD) {
             s.info.kind     = HID_KIND_GAMEPAD;
             s.info.family   = HID_FAMILY_GENERIC;
             s.info.protocol = HID_PROTO_ANDROID;
             if (s.info.brand == HID_BRAND_GENERIC) s.info.brand = HID_BRAND_IPEGA;
             InterlockedIncrement(&g_generation);
-            
         }
     }
 
@@ -1106,8 +1067,8 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         else            st.buttons = static_cast<u16>(st.buttons & ~HID_PAD_GUIDE_BIT);
         st.valid = 1u;
         if (gNow != 0u && s.prevGuide == 0u) {
-            InterlockedExchange(&g_guideLatched, 1);
-            InterlockedExchange(&s.guideLatched, 1);
+            g_guideLatched = 1;
+            s.guideLatched = 1;
         }
         s.prevGuide = gNow;
         InterlockedIncrement(&s.padSeq);
@@ -1116,7 +1077,7 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         __lwsync();
         InterlockedIncrement(&s.padSeq);
         InterlockedIncrement(&s.reports);
-        InterlockedExchange(&s.lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
+        s.lastReportMs = static_cast<LONG>(AnyLink_NowMs());
         return;
     }
 
@@ -1160,16 +1121,12 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
     bool decoded = false;
     const bool androidReport07 =
         (repLen >= 10u && rep[0] == 0x07u &&
-         (s.info.brand == HID_BRAND_IPEGA ||
-          s.info.protocol == HID_PROTO_ANDROID ||
-          s.info.family == HID_FAMILY_GENERIC));
+         (s.info.brand == HID_BRAND_IPEGA || s.info.protocol == HID_PROTO_ANDROID || s.info.family == HID_FAMILY_GENERIC));
     if (androidReport07) {
         decoded = DecodeGenericBtFallback(rep, repLen, st);
     }
     if (!decoded && repLen >= 21u && rep[0] == 0x04u &&
-        (s.info.model == HID_MODEL_ANDROID || s.info.protocol == HID_PROTO_ANDROID ||
-         s.info.brand == HID_BRAND_GAMESIR || s.info.vid == 0x2717u ||
-         (s.info.family == HID_FAMILY_GENERIC && s.info.fieldCount == 0u))) {
+        (s.info.model == HID_MODEL_ANDROID || s.info.protocol == HID_PROTO_ANDROID || s.info.brand == HID_BRAND_GAMESIR || s.info.vid == 0x2717u || (s.info.family == HID_FAMILY_GENERIC && s.info.fieldCount == 0u))) {
         decoded = Hid_DecodeXiaomiBt(rep, repLen, st);
         if (decoded) ;
     }
@@ -1185,8 +1142,8 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         if (knownBatt != 0xFFu) st.battery = knownBatt;
         const u8 guideNow = ((st.buttons & HID_PAD_GUIDE_BIT) != 0u) ? 1u : 0u;
         if (guideNow != 0u && s.prevGuide == 0u) {
-            InterlockedExchange(&g_guideLatched, 1);
-            InterlockedExchange(&s.guideLatched, 1);
+            g_guideLatched = 1;
+            s.guideLatched = 1;
         }
         s.prevGuide = guideNow;
 
@@ -1195,23 +1152,22 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         memcpy(&s.pad, &st, sizeof(st));
         __lwsync();
         InterlockedIncrement(&s.padSeq);
-        InterlockedExchange(&s.battery, (knownBatt != 0xFFu) ? knownBatt : st.battery);
+        s.battery = (knownBatt != 0xFFu) ? knownBatt : st.battery;
         InterlockedIncrement(&s.reports);
-        InterlockedExchange(&s.lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
+        s.lastReportMs = static_cast<LONG>(AnyLink_NowMs());
     }
 }
-
 }
 
 void BtHid_Reset() {
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         memset(&g_slots[i], 0, sizeof(g_slots[i]));
-        InterlockedExchange(&g_slots[i].battery, 0xFF);
+        g_slots[i].battery = 0xFF;
     }
     memset(g_pairedRing, 0, sizeof(g_pairedRing));
     g_pairedHead = 0u;
     g_pairedTail = 0u;
-    InterlockedExchange(&g_guideLatched, 0);
+    g_guideLatched = 0;
     InterlockedIncrement(&g_generation);
 }
 
@@ -1221,7 +1177,7 @@ void BtHid_BindTransport(const BtHidTransport& tr) {
 
 bool BtHid_HasFreeSlot() {
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
-        if (InterlockedCompareExchange(&g_slots[i].active, 0, 0) == 0) {
+        if (g_slots[i].active == 0) {
             return true;
         }
     }
@@ -1243,8 +1199,7 @@ bool BtHid_GetAddrByHandle(u16 aclHandle, u8 outBdAddr[6]) {
 int BtHid_SlotByMac(const char* macStr) {
     if (!macStr || macStr[0] == '\0') return -1;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
-        if (InterlockedCompareExchange(&g_slots[i].active, 0, 0) != 0 &&
-            _stricmp(g_slots[i].macStr, macStr) == 0) {
+        if (g_slots[i].active != 0 && _stricmp(g_slots[i].macStr, macStr) == 0) {
             return i;
         }
     }
@@ -1296,14 +1251,13 @@ int BtHid_OnAclConnected(u16 aclHandle, const u8 bdAddr[6], const char* macStr,
     InferProfileFromName(s.remoteName, s.info);
     ApplyCodKind(s);
     BuildDisplayName(s);
-    InterlockedExchange(&s.battery, 0xFF);
-    InterlockedExchange(&s.ready, 0);
-    InterlockedExchange(&s.active, 1);
+    s.battery = 0xFF;
+    s.ready = 0;
+    s.active = 1;
     InterlockedIncrement(&g_generation);
 
-    LogInfo("[BT-HID] slot %d linked h=0x%04X [%s] (%s) initiator=%d.",
-            pick, static_cast<unsigned>(aclHandle), s.macStr,
-            s.displayName, initiator ? 1 : 0);
+    LogInfo("[BT-HID] slot %d linked h=0x%04X [%s] (%s) initiator=%d.", pick, aclHandle, s.macStr, s.displayName,
+            initiator ? 1 : 0);
 
     if (initiator && g_tr.sendL2capConnReq) {
         s.stage = BTHID_STAGE_SDP_OPENING;
@@ -1321,13 +1275,13 @@ void BtHid_OnAclDisconnected(u16 aclHandle) {
     if (idx < 0) return;
 
     BtHidSlot& s = g_slots[idx];
-    const bool wasReady = (InterlockedCompareExchange(&s.ready, 0, 0) != 0);
+    const bool wasReady = (s.ready != 0);
     BtHidSlot snap = s;
 
-    InterlockedExchange(&s.ready, 0);
-    InterlockedExchange(&s.active, 0);
+    s.ready = 0;
+    s.active = 0;
     memset(&s, 0, sizeof(s));
-    InterlockedExchange(&s.battery, 0xFF);
+    s.battery = 0xFF;
     InterlockedIncrement(&g_generation);
 
     LogInfo("[BT-HID] slot %d disconnected: %s [%s].", idx, snap.displayName, snap.macStr);
@@ -1340,12 +1294,12 @@ void BtHid_OnSimplePairingComplete(const u8 bdAddr[6], u8 status) {
     if (!bdAddr) return;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         BtHidSlot& s = g_slots[i];
-        if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
+        if (s.active == 0) continue;
         if (memcmp(s.bdAddr, bdAddr, 6) != 0) continue;
         s.sspDone = true;
         s.sspElapsedMs = 0u;
         s.stageElapsedMs = 0u;
-        
+
         if (status != 0x00u && s.stage == BTHID_STAGE_AUTH_WAIT) {
             s.authDone = true;
             StartHidChannels(i, s);
@@ -1361,8 +1315,7 @@ void BtHid_OnAuthComplete(u16 aclHandle, u8 status) {
     s.authDone = true;
     s.stageElapsedMs = 0u;
     if (status != 0x00u) {
-        LogInfo("[BT-HID] slot %d authentication status=0x%02X; continuing.",
-                idx, static_cast<unsigned>(status));
+        LogInfo("[BT-HID] slot %d authentication status=0x%02X; continuing.", idx, status);
         s.authRetryPending = false;
         if (!s.ctrlRequested || !s.intrRequested) {
             StartHidChannels(idx, s);
@@ -1383,7 +1336,6 @@ void BtHid_OnSecurityReady(u16 aclHandle, bool encrypted) {
         const bool shouldOpen = (s.stage == BTHID_STAGE_AUTH_WAIT) || s.authRetryPending;
         s.authRetryPending = false;
         if (shouldOpen || (s.initiator && (!s.ctrlRequested || (s.ctrlLocalConf && s.ctrlRemoteConf && !s.intrRequested)))) {
-            
             StartHidChannels(idx, s);
         }
     } else if (s.stage == BTHID_STAGE_AUTH_WAIT) {
@@ -1424,7 +1376,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                 s.sdpDcid        = remoteScid;
                 s.sdpLocalConf   = false;
                 s.sdpRemoteConf  = false;
-                
+
                 g_tr.sendL2capConnRsp(aclHandle, sig->id, BT_HID_SCID_SDP(idx), remoteScid, 0u, 0u);
                 g_tr.sendL2capConfigReq(aclHandle, s.sdpDcid, true);
             } else if (psm == L2CAP_PSM_HID_CTRL && g_tr.sendL2capConnRsp && g_tr.sendL2capConfigReq) {
@@ -1432,7 +1384,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                 s.ctrlLocalConf  = false;
                 s.ctrlRemoteConf = false;
                 s.ctrlRequested  = true;
-                
+
                 g_tr.sendL2capConnRsp(aclHandle, sig->id, BT_HID_SCID_CTRL(idx), remoteScid, 0u, 0u);
                 g_tr.sendL2capConfigReq(aclHandle, s.ctrlDcid, false);
             } else if (psm == L2CAP_PSM_HID_INTR && g_tr.sendL2capConnRsp && g_tr.sendL2capConfigReq) {
@@ -1440,7 +1392,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                 s.intrLocalConf  = false;
                 s.intrRemoteConf = false;
                 s.intrRequested  = true;
-                
+
                 g_tr.sendL2capConnRsp(aclHandle, sig->id, BT_HID_SCID_INTR(idx), remoteScid, 0u, 0u);
                 g_tr.sendL2capConfigReq(aclHandle, s.intrDcid, false);
             } else if (g_tr.sendL2capConnRsp) {
@@ -1478,7 +1430,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                         s.authRetryPending = true;
                         s.stageElapsedMs = 0u;
                         LogInfo("[BT-HID] slot %d security block 0x%04X; waiting (%u/3).",
-                                idx, static_cast<unsigned>(result), static_cast<unsigned>(s.securityRetries));
+                                idx, result, s.securityRetries);
                         if (!s.authRequested && g_tr.requestAuth) {
                             s.authRequested = true;
                             g_tr.requestAuth(aclHandle);
@@ -1487,8 +1439,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                             StartHidChannels(idx, s);
                         }
                     } else {
-                        LogError("[BT-HID] slot %d channel refused scid=0x%04X res=0x%04X.",
-                                 idx, static_cast<unsigned>(scid), static_cast<unsigned>(result));
+                        LogError("[BT-HID] slot %d channel refused scid=0x%04X res=0x%04X.", idx, scid, result);
                     }
                 }
             }
@@ -1579,7 +1530,7 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                 s.intrDcid = 0u;
                 s.intrLocalConf = false;
                 s.intrRemoteConf = false;
-                InterlockedExchange(&s.ready, 0);
+                s.ready = 0;
             }
         } else if (sig->code == SIG_CMD_REJECT) {
             if (s.stage == BTHID_STAGE_SDP_OPENING || s.stage == BTHID_STAGE_SDP_QUERY) {
@@ -1601,8 +1552,7 @@ void BtHid_OnL2capData(u16 aclHandle, u16 localCid, const u8* payload, u16 len) 
         HandleSdpResponse(idx, s, payload, len);
     } else if (which == 2) {
         const u8 msgType = static_cast<u8>((payload[0] >> 4) & 0x0Fu);
-        if (msgType == 0x01u || msgType == 0x04u || msgType == 0x05u ||
-            msgType == 0x06u || msgType == 0x07u) {
+        if (msgType == 0x01u || msgType == 0x04u || msgType == 0x05u || msgType == 0x06u || msgType == 0x07u) {
             if (g_tr.sendL2capData && s.ctrlDcid != 0u) {
                 static const u8 kAck[1] = { 0x00u };
                 g_tr.sendL2capData(aclHandle, s.ctrlDcid, kAck, 1u);
@@ -1617,7 +1567,7 @@ void BtHid_OnRemoteName(const u8 bdAddr[6], const char* name) {
     if (!bdAddr || !name || name[0] == '\0') return;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         BtHidSlot& s = g_slots[i];
-        if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
+        if (s.active == 0) continue;
         if (memcmp(s.bdAddr, bdAddr, 6) != 0) continue;
 
         _snprintf(s.remoteName, sizeof(s.remoteName) - 1, "%s", name);
@@ -1642,15 +1592,14 @@ void BtHid_OnRemoteName(const u8 bdAddr[6], const char* name) {
         ApplyCodKind(s);
         BuildDisplayName(s);
         InterlockedIncrement(&g_generation);
-        LogInfo("[BT-HID] slot %d name: %s, family=%s.",
-                i, s.displayName, Hid_FamilyName(s.info.family));
+        LogInfo("[BT-HID] slot %d name: %s, family=%s.", i, s.displayName, Hid_FamilyName(s.info.family));
 
-        if (InterlockedCompareExchange(&s.ready, 0, 0) != 0) {
+        if (s.ready != 0) {
             PushPairedDevice(s);
             if (s.info.family == HID_FAMILY_WII_REMOTE) {
                 s.handshakeSent = false;
                 SendFamilyHandshake(s);
-            } else if (InterlockedCompareExchange(&s.reports, 0, 0) == 0) {
+            } else if (s.reports == 0) {
                 s.handshakeSent = false;
                 SendFamilyHandshake(s);
             }
@@ -1699,7 +1648,7 @@ void BtHid_Tick(u32 elapsedMs) {
     const DWORD now = AnyLink_NowMs();
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         BtHidSlot& s = g_slots[i];
-        if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
+        if (s.active == 0) continue;
         if (s.stage == BTHID_STAGE_READY) {
             s.readyElapsedMs += elapsedMs;
             if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u && !s.switchFull) {
@@ -1708,30 +1657,27 @@ void BtHid_Tick(u32 elapsedMs) {
                     SendSwitchProSubcmd(s, 0x03u, 0x30u);
                 }
             }
-            if (InterlockedCompareExchange(&s.reports, 0, 0) == 0 &&
-                !s.wakeProbeSent && s.readyElapsedMs >= 1200u) {
+            if (s.reports == 0 && !s.wakeProbeSent && s.readyElapsedMs >= 1200u) {
                 s.wakeProbeSent = true;
                 if (s.ctrlDcid != 0u && g_tr.sendL2capData) {
                     if (IsDs3Candidate(s)) {
                         static const u8 kDs3Wake[6] = { 0x53u, 0xF4u, 0x42u, 0x03u, 0x00u, 0x00u };
                         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs3Wake, sizeof(kDs3Wake));
                         SendPs3OutputReport(s, 0u, 0u, static_cast<u8>(s.lastPlayer & 3u));
-                        
                     }
                     if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u) {
                         SendSwitchProSubcmd(s, 0x03u, 0x30u);
-                        
                     }
                 }
             }
 
-            if (InterlockedCompareExchange(&s.rumblePending, 0, 0) != 0) {
-                const u16 left  = static_cast<u16>(InterlockedCompareExchange(&s.targetLeftMotor, 0, 0) & 0xFFFF);
-                const u16 right = static_cast<u16>(InterlockedCompareExchange(&s.targetRightMotor, 0, 0) & 0xFFFF);
-                const u8  pl    = static_cast<u8>(InterlockedCompareExchange(&s.targetPlayer, 0, 0) & 0x03);
+            if (s.rumblePending != 0) {
+                const u16 left  = static_cast<u16>(s.targetLeftMotor & 0xFFFF);
+                const u16 right = static_cast<u16>(s.targetRightMotor & 0xFFFF);
+                const u8  pl    = static_cast<u8>(s.targetPlayer & 0x03);
                 const bool stopOrLed = (left == 0u && right == 0u) || (pl != s.lastPlayer);
                 if (stopOrLed || (now - s.lastRumbleMs) >= 50u) {
-                    InterlockedExchange(&s.rumblePending, 0);
+                    s.rumblePending = 0;
                     s.lastLeftMotor  = left;
                     s.lastRightMotor = right;
                     s.lastPlayer     = pl;
@@ -1740,8 +1686,7 @@ void BtHid_Tick(u32 elapsedMs) {
                 }
             }
 
-            if (InterlockedCompareExchange(&g_btDs4AudioEnabled, 0, 0) != 0 &&
-                (now - g_lastDs4AudioMs) >= 4u) {
+            if (g_btDs4AudioEnabled != 0 && (now - g_lastDs4AudioMs) >= 4u) {
                 g_lastDs4AudioMs = now;
                 SendDs4BtAudio(s);
             }
@@ -1762,20 +1707,16 @@ void BtHid_Tick(u32 elapsedMs) {
             }
         } else if (s.stage == BTHID_STAGE_AUTH_WAIT) {
             if ((s.authDone && s.stageElapsedMs >= 600u) || s.stageElapsedMs >= 3500u) {
-                
                 StartHidChannels(i, s);
             }
         } else if (s.stage == BTHID_STAGE_SDP_OPENING || s.stage == BTHID_STAGE_SDP_QUERY) {
             if (s.stageElapsedMs >= 2000u) {
-                
                 StartHidChannels(i, s);
             }
         } else if (s.stage == BTHID_STAGE_WAIT_INCOMING) {
             if (s.ctrlLocalConf && s.ctrlRemoteConf && !s.intrRequested && s.stageElapsedMs >= 1500u) {
-                
                 StartHidChannels(i, s);
             } else if (s.stageElapsedMs >= 3500u && !s.ctrlRequested) {
-                
                 StartHidChannels(i, s);
             }
         } else if (s.stage == BTHID_STAGE_CTRL_OPENING || s.stage == BTHID_STAGE_INTR_OPENING) {
@@ -1784,15 +1725,12 @@ void BtHid_Tick(u32 elapsedMs) {
                     ++s.chRetry;
                     s.ctrlRequested = true;
                     g_tr.sendL2capConnReq(s.aclHandle, L2CAP_PSM_HID_CTRL, BT_HID_SCID_CTRL(i));
-                    LogInfo("[BT-HID] slot %d control channel retry (%u).",
-                            i, static_cast<unsigned>(s.chRetry));
-                } else if (s.intrDcid == 0u && s.ctrlLocalConf && s.ctrlRemoteConf &&
-                           g_tr.sendL2capConnReq) {
+                    LogInfo("[BT-HID] slot %d control channel retry (%u).", i, s.chRetry);
+                } else if (s.intrDcid == 0u && s.ctrlLocalConf && s.ctrlRemoteConf && g_tr.sendL2capConnReq) {
                     ++s.chRetry;
                     s.intrRequested = true;
                     g_tr.sendL2capConnReq(s.aclHandle, L2CAP_PSM_HID_INTR, BT_HID_SCID_INTR(i));
-                    LogInfo("[BT-HID] slot %d interrupt channel retry (%u).",
-                            i, static_cast<unsigned>(s.chRetry));
+                    LogInfo("[BT-HID] slot %d interrupt channel retry (%u).", i, s.chRetry);
                 }
             }
             if (s.stageElapsedMs >= 15000u) {
@@ -1843,7 +1781,7 @@ bool BtHid_IsSlotReadyWithData(u32 index) {
 u32 BtHid_GetDeviceCount() {
     u32 n = 0u;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
-        if (InterlockedCompareExchange(&g_slots[i].active, 0, 0) != 0) ++n;
+        if (g_slots[i].active != 0) ++n;
     }
     return n;
 }
@@ -1856,18 +1794,18 @@ bool BtHid_ConsumeSlotGuidePressed(u32 index) {
 void BtHid_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx) {
     if (index >= static_cast<u32>(BT_HID_MAX_SLOTS)) return;
     BtHidSlot& s = g_slots[index];
-    if (InterlockedCompareExchange(&s.active, 0, 0) == 0) return;
-    InterlockedExchange(&s.targetLeftMotor, static_cast<LONG>(left));
-    InterlockedExchange(&s.targetRightMotor, static_cast<LONG>(right));
-    InterlockedExchange(&s.targetPlayer, static_cast<LONG>(playerIdx & 3u));
-    InterlockedExchange(&s.rumblePending, 1);
+    if (s.active == 0) return;
+    s.targetLeftMotor = static_cast<LONG>(left);
+    s.targetRightMotor = static_cast<LONG>(right);
+    s.targetPlayer = static_cast<LONG>(playerIdx & 3u);
+    s.rumblePending = 1;
 }
 
 u32 BtHid_DisconnectAll() {
     u32 count = 0u;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         BtHidSlot& s = g_slots[i];
-        if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
+        if (s.active == 0) continue;
         const u16 h = s.aclHandle;
         if (h != 0u) {
             BtHid_OnAclDisconnected(h);
@@ -1876,9 +1814,6 @@ u32 BtHid_DisconnectAll() {
             }
             ++count;
         }
-    }
-    if (count > 0u) {
-        
     }
     return count;
 }
@@ -1888,7 +1823,7 @@ u32 BtHid_DisconnectMac(const char* macStr) {
     u32 count = 0u;
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
         BtHidSlot& s = g_slots[i];
-        if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
+        if (s.active == 0) continue;
         if (s.macStr[0] == '\0' || _stricmp(s.macStr, macStr) != 0) continue;
         const u16 h = s.aclHandle;
         if (h != 0u) {
@@ -1898,9 +1833,6 @@ u32 BtHid_DisconnectMac(const char* macStr) {
             }
             ++count;
         }
-    }
-    if (count > 0u) {
-        
     }
     return count;
 }

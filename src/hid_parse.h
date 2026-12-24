@@ -174,8 +174,7 @@ struct HidMouseState {
 
 bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out);
 
-bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len,
-                       HidPadState& pad);
+bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len, HidPadState& pad);
 bool Hid_DecodeXiaomiBt(const u8* report, u16 len, HidPadState& pad);
 
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad);
@@ -207,5 +206,4 @@ const char* Hid_ModelName(u8 model);
 const char* Hid_ProtocolName(u8 protocol);
 bool Hid_FamilyNeedsUsbHandshake(u8 family);
 
-u8 Hid_ExtractKnownBattery(u16 vid, u16 pid, const HidDeviceInfo& info,
-                           const u8* report, u16 len);
+u8 Hid_ExtractKnownBattery(u16 vid, u16 pid, const HidDeviceInfo& info, const u8* report, u16 len);

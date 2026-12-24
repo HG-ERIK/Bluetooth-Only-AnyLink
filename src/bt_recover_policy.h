@@ -59,9 +59,7 @@ static inline uint32_t BtRecover_PostAddExtraSettleMs(uint32_t recoverCycles) {
     return (recoverCycles >= 2u) ? BT_RECOVER_LATE_CYCLE_SETTLE_MS : BT_RECOVER_BASE_SETTLE_MS;
 }
 
-static inline bool BtRecover_ShouldTryRealtekDropFw(bool isRealtek,
-                                                    bool kickRecoveryUsed,
-                                                    bool dropFwUsed) {
+static inline bool BtRecover_ShouldTryRealtekDropFw(bool isRealtek, bool kickRecoveryUsed, bool dropFwUsed) {
     return isRealtek && kickRecoveryUsed && !dropFwUsed;
 }
 
@@ -72,9 +70,7 @@ enum BtColdReenumOp {
 };
 
 struct BtColdReenumPolicy {
-    static int ChooseColdReenumOp(bool inUnrecognizedTable,
-                                  bool reportConnectAvailable,
-                                  bool reportAlreadyTriedForPort,
+    static int ChooseColdReenumOp(bool inUnrecognizedTable, bool reportConnectAvailable, bool reportAlreadyTriedForPort,
                                   bool resetAvailable) {
         if (inUnrecognizedTable && reportConnectAvailable && !reportAlreadyTriedForPort) {
             return BT_COLD_OP_REPORT_CONNECT;
@@ -85,8 +81,7 @@ struct BtColdReenumPolicy {
         return BT_COLD_OP_NONE;
     }
 
-    static bool ShouldSkipEp0ProbeOnUnrecognized(bool inUnrecognizedTable,
-                                                 bool cachedDescValid,
+    static bool ShouldSkipEp0ProbeOnUnrecognized(bool inUnrecognizedTable, bool cachedDescValid,
                                                  bool isDirectHciOrAllowlist) {
         return inUnrecognizedTable && cachedDescValid && isDirectHciOrAllowlist;
     }

@@ -51,9 +51,8 @@ struct BtChipsetContext {
     bool (*sendHciCmdWait)(void* user, u16 opcode, const u8* params, u8 paramLen,
                            u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs);
     bool (*sendHciBulkOut)(void* user, u16 opcode, const u8* params, u8 paramLen);
-    bool (*sendHciCmdWaitVendor)(void* user, u16 opcode, const u8* params, u8 paramLen,
-                                 u8 expectedEvt, u8 expectedSubOp,
-                                 u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs);
+    bool (*sendHciCmdWaitVendor)(void* user, u16 opcode, const u8* params, u8 paramLen, u8 expectedEvt,
+                                 u8 expectedSubOp, u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs);
     void (*delayMs)(void* user, u32 ms);
     void* user;
 };

@@ -146,13 +146,8 @@ static bool HidRequestAuthBridge(u16 aclHandle) {
 }
 
 static void FormatBtMacStack(const u8 bdAddr[6], char outMac[18]) {
-    _snprintf(outMac, 18, "%02X:%02X:%02X:%02X:%02X:%02X",
-              static_cast<unsigned>(bdAddr[5]),
-              static_cast<unsigned>(bdAddr[4]),
-              static_cast<unsigned>(bdAddr[3]),
-              static_cast<unsigned>(bdAddr[2]),
-              static_cast<unsigned>(bdAddr[1]),
-              static_cast<unsigned>(bdAddr[0]));
+    _snprintf(outMac, 18, "%02X:%02X:%02X:%02X:%02X:%02X", bdAddr[5], bdAddr[4], bdAddr[3], bdAddr[2], bdAddr[1],
+              bdAddr[0]);
     outMac[17] = '\0';
 }
 
@@ -454,8 +449,7 @@ void BtStack::SetInquiryActive(bool active) {
 
 bool BtStack::CanSendMediaPacket() const {
     if (!m_streamActive) return false;
-    const u16 reserve = ((BtHid_GetDeviceCount() > 0u || m_hidPendingConnect) &&
-                         m_maxAclPackets >= 4u) ? 2u : 1u;
+    const u16 reserve = ((BtHid_GetDeviceCount() > 0u || m_hidPendingConnect) && m_maxAclPackets >= 4u) ? 2u : 1u;
     return (m_inFlightAclPackets + reserve < m_maxAclPackets);
 }
 
@@ -512,10 +506,8 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
         const bool samePendingHid =
             (m_hidPendingConnect && memcmp(m_hidPendingTarget.bdAddr, dev.bdAddr, 6) == 0);
         const bool hidConnected = BtHid_IsMacConnected(dev.macStr);
-        if (A2dpDuplicateConnectPolicy::ShouldBlock(sameActiveAcl, samePendingAcl,
-                                                    samePendingHid, hidConnected)) {
-            LogInfo("[BT-ACL] [%s] is already connected.",
-                    dev.macStr);
+        if (A2dpDuplicateConnectPolicy::ShouldBlock(sameActiveAcl, samePendingAcl, samePendingHid, hidConnected)) {
+            LogInfo("[BT-ACL] [%s] is already connected.", dev.macStr);
             return false;
         }
 
@@ -535,12 +527,10 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             }
             if (useBle) {
                 if (BleHogp_IsConnecting() || BleHogp_IsConnected()) {
-                    
                     return false;
                 }
                 if (BleLink_IsScanning()) BleLink_StopScan();
-                LogInfo("[BLE-HOGP] Connecting to %s [%s] (addrType=%u)...",
-                        dev.name, dev.macStr, static_cast<unsigned>(bleAddrType));
+                LogInfo("[BLE-HOGP] Connecting to %s [%s] (addrType=%u)...", dev.name, dev.macStr, bleAddrType);
                 return BleHogp_StartConnect(dev.bdAddr, bleAddrType, bleSteam, dev.name);
             }
         }
@@ -558,7 +548,6 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
                 return false;
             }
             if (m_hidPendingConnect) {
-                
                 return false;
             }
 
@@ -576,8 +565,7 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             memcpy(&params[10], &clkLe, 2);
             params[12] = 0x01u;
 
-            LogInfo("[BT-HID] Connecting to %s [%s]...",
-                    dev.name, dev.macStr);
+            LogInfo("[BT-HID] Connecting to %s [%s]...", dev.name, dev.macStr);
 
             bool sent = false;
             for (int attempt = 0; attempt < 3 && !sent; ++attempt) {
@@ -595,7 +583,6 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
         }
 
         if (m_hidPendingConnect) {
-            
             return false;
         }
         if (m_state != BT_CONN_IDLE && m_state != BT_CONN_FAILED) {
@@ -618,8 +605,7 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
         memcpy(&params[10], &clkLe, 2);
         params[12] = 0x01u;
 
-        LogInfo("[BT-ACL] Connecting to %s [%s]...",
-                m_target.name, m_target.macStr);
+        LogInfo("[BT-ACL] Connecting to %s [%s]...", m_target.name, m_target.macStr);
 
         bool sent = false;
         for (int attempt = 0; attempt < 3 && !sent; ++attempt) {
@@ -711,13 +697,10 @@ void BtStack::PromoteActiveAclToHid(u16 aclHandle, const u8* firstSigData, u16 f
         }
     }
 
-    
-
     Reset();
     m_hidDetected = true;
     AllocHidReasmSlot(aclHandle);
-    BtHid_OnAclConnected(aclHandle, peerAddr, peerMac, peerName,
-                         peerCod ? peerCod : 0x002508u, false);
+    BtHid_OnAclConnected(aclHandle, peerAddr, peerMac, peerName, peerCod ? peerCod : 0x002508u, false);
     if (peerName[0] == '\0') {
         RequestRemoteName(peerAddr);
     }
@@ -727,8 +710,7 @@ void BtStack::PromoteActiveAclToHid(u16 aclHandle, const u8* firstSigData, u16 f
 }
 
 bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payload, u16 payloadLen) {
-    if (!m_transport.sendAclData || aclHandle == 0u || remoteCid == 0u ||
-        sizeof(L2capHeader) + payloadLen > 768u) {
+    if (!m_transport.sendAclData || aclHandle == 0u || remoteCid == 0u || sizeof(L2capHeader) + payloadLen > 768u) {
         return false;
     }
     {
@@ -736,8 +718,7 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
         if (maxChunkProbe < 64u) maxChunkProbe = 64u;
         if (maxChunkProbe > 640u) maxChunkProbe = 640u;
         const u16 pduLenProbe = static_cast<u16>(sizeof(L2capHeader) + payloadLen);
-        const u16 fragsNeeded = static_cast<u16>(
-            (pduLenProbe + maxChunkProbe - 1u) / maxChunkProbe);
+        const u16 fragsNeeded = static_cast<u16>((pduLenProbe + maxChunkProbe - 1u) / maxChunkProbe);
         if (m_inFlightAclPackets + fragsNeeded >= m_maxAclPackets) {
             return false;
         }
@@ -776,11 +757,8 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
         if (!m_transport.sendAclData(pkt, totalBytes)) {
             if (m_l2capTxErrLogCount < 5u) {
                 ++m_l2capTxErrLogCount;
-                LogError("[BT-L2CAP] Send failed cid=0x%04X off=%u len=%u handle=0x%04X.",
-                         static_cast<unsigned>(remoteCid),
-                         static_cast<unsigned>(offset),
-                         static_cast<unsigned>(totalBytes),
-                         static_cast<unsigned>(aclHandle));
+                LogError("[BT-L2CAP] Send failed cid=0x%04X off=%u len=%u handle=0x%04X.", remoteCid, offset,
+                         totalBytes, aclHandle);
             }
             return false;
         }
@@ -822,9 +800,8 @@ bool BtStack::SendL2capConnReqOnHandle(u16 aclHandle, u16 psm, u16 scid) {
     req.scidLe = BT_LE16(scid);
     u8 sid = m_nextSigId++;
     if (m_nextSigId == 0u) m_nextSigId = 1u;
-    
-    return SendL2capSignalOnHandle(aclHandle, L2CAP_SIG_CONN_REQ, sid,
-                                   reinterpret_cast<const u8*>(&req), sizeof(req));
+
+    return SendL2capSignalOnHandle(aclHandle, L2CAP_SIG_CONN_REQ, sid, reinterpret_cast<const u8*>(&req), sizeof(req));
 }
 
 bool BtStack::SendL2capConnReq(u16 psm, u16 scid) {
@@ -915,7 +892,7 @@ bool BtStack::SendAvdtpResponse(u8 txLabel, u8 msgType, u8 sigId, const u8* para
 void BtStack::CheckChannelsReady() {
     if (m_sdpLocalConf && m_sdpRemoteConf && !m_sdpOpen) {
         m_sdpOpen = true;
-        
+
         if (!m_avdtpRequested && !m_hidDetected) {
             m_avdtpRequested = true;
             m_state = BT_CONN_L2CAP_AVDTP_OPENING;
@@ -928,7 +905,7 @@ void BtStack::CheckChannelsReady() {
         m_state        = BT_CONN_AVDTP_SIGNALING;
         m_avdtpStage   = AVDTP_STAGE_WAIT_DISCOVER;
         m_elapsedMs    = 0;
-        
+
         SendAvdtpCommand(AVDTP_SIG_DISCOVER, NULL, 0);
     }
 
@@ -936,7 +913,7 @@ void BtStack::CheckChannelsReady() {
         m_mediaOpen  = true;
         m_avdtpStage = AVDTP_STAGE_WAIT_START;
         m_elapsedMs  = 0;
-        
+
         u8 acpSeidParam = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
         SendAvdtpCommand(AVDTP_SIG_START, &acpSeidParam, 1);
     }
@@ -967,13 +944,11 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             const u16 opcode = BT_READ_LE16(&evt[4]);
             if (opcode == HCI_OP_CREATE_CONNECTION && status != 0x00u) {
                 if (m_hidPendingConnect) {
-                    LogError("[BT-HID] Connection refused, status=0x%02X [%s].",
-                             static_cast<unsigned>(status), m_hidPendingTarget.macStr);
+                    LogError("[BT-HID] Connection refused, status=0x%02X [%s].", status, m_hidPendingTarget.macStr);
                     m_hidPendingConnect = false;
                     m_hidPendingMs = 0u;
                 } else if (m_state == BT_CONN_ACL_PENDING) {
-                    LogError("[BT-ACL] Connection refused, status=0x%02X [%s].",
-                             static_cast<unsigned>(status), m_target.macStr);
+                    LogError("[BT-ACL] Connection refused, status=0x%02X [%s].", status, m_target.macStr);
                     m_state = BT_CONN_FAILED;
                     if (m_manualConnect) {
                         ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
@@ -990,10 +965,9 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 u8 reply[22];
                 memcpy(&reply[0], &evt[2], 6);
                 memcpy(&reply[6], m_linkKeys[lkSlot].linkKey, 16);
-                
+
                 m_transport.sendHciCmd(HCI_OP_LINK_KEY_REQ_REPLY, reply, sizeof(reply));
             } else {
-                
                 m_transport.sendHciCmd(HCI_OP_LINK_KEY_REQ_NEG_REPLY, &evt[2], 6);
             }
         } else if (code == HCI_EVT_PIN_CODE_REQ && len >= 8) {
@@ -1001,8 +975,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             const u8* remote = &evt[2];
             bool wii = IsNintendoOui(remote);
             if (!wii) {
-                if (m_hidPendingConnect &&
-                    memcmp(remote, m_hidPendingTarget.bdAddr, 6) == 0) {
+                if (m_hidPendingConnect && memcmp(remote, m_hidPendingTarget.bdAddr, 6) == 0) {
                     wii = NameContainsNoCase(m_hidPendingTarget.name, "RVL-CNT-01") ||
                           NameContainsNoCase(m_hidPendingTarget.name, "Wii Remote") ||
                           NameContainsNoCase(m_hidPendingTarget.name, "Wiimote");
@@ -1030,14 +1003,12 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             if (wii && !localZero) {
                 reply[6] = 6u;
                 memcpy(&reply[7], m_localBdAddr, 6);
-                
             } else {
                 reply[6]  = 4u;
                 reply[7]  = '0';
                 reply[8]  = '0';
                 reply[9]  = '0';
                 reply[10] = '0';
-                
             }
             m_transport.sendHciCmd(HCI_OP_PIN_CODE_REQ_REPLY, reply, sizeof(reply));
         } else if (code == HCI_EVT_IO_CAP_REQ && len >= 8) {
@@ -1047,11 +1018,11 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             reply[6] = 0x03u;
             reply[7] = 0x00u;
             reply[8] = 0x04u;
-            
+
             m_transport.sendHciCmd(HCI_OP_IO_CAP_REQ_REPLY, reply, sizeof(reply));
         } else if (code == HCI_EVT_USER_CONF_REQ && len >= 8) {
             m_elapsedMs = 0;
-            
+
             m_transport.sendHciCmd(HCI_OP_USER_CONF_REQ_REPLY, &evt[2], 6);
         } else if (code == HCI_EVT_REMOTE_NAME_REQ_COMPLETE && len >= 10u) {
             if (evt[2] == 0x00u) {
@@ -1068,7 +1039,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             }
         } else if (code == HCI_EVT_SIMPLE_PAIRING_COMPLETE && len >= 9) {
             m_elapsedMs = 0;
-            LogInfo("[BT-SSP] Simple pairing status=0x%02X.", static_cast<unsigned>(evt[2]));
+            LogInfo("[BT-SSP] Simple pairing status=0x%02X.", evt[2]);
             BtHid_OnSimplePairingComplete(&evt[3], evt[2]);
         } else if (code == HCI_EVT_LINK_KEY_NOTIFY && len >= 25) {
             SetStoredLinkKey(&evt[2], &evt[8]);
@@ -1079,21 +1050,18 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             memcpy(m_newLinkKeyRing[m_newLinkKeyHead].bdAddr, &evt[2], 6);
             memcpy(m_newLinkKeyRing[m_newLinkKeyHead].linkKey, &evt[8], 16);
             m_newLinkKeyHead = next;
-            LogInfo("[BT-SSP] Link key saved (type=0x%02X).",
-                    static_cast<unsigned>(evt[24]));
+            LogInfo("[BT-SSP] Link key saved (type=0x%02X).", evt[24]);
         } else if (code == HCI_EVT_AUTH_COMPLETE && len >= 5) {
             u8  status = evt[2];
             u16 handle = BT_READ_LE16(&evt[3]) & 0x0FFFu;
-            LogInfo("[BT-SSP] Authentication status=0x%02X handle=0x%04X.",
-                    static_cast<unsigned>(status), static_cast<unsigned>(handle));
+            LogInfo("[BT-SSP] Authentication status=0x%02X handle=0x%04X.", status, handle);
             if (status == 0x00u && ((handle == m_aclHandle && m_aclHandle != 0) || BtHid_WantsEncryption(handle))) {
                 u8 enc[3];
                 u16 hLe = BT_LE16(handle);
                 memcpy(&enc[0], &hLe, 2);
                 enc[2] = 0x01u;
                 m_transport.sendHciCmd(HCI_OP_SET_CONN_ENCRYPTION, enc, sizeof(enc));
-            } else if ((status == 0x05u || status == 0x06u) &&
-                       handle == m_aclHandle && m_aclHandle != 0 &&
+            } else if ((status == 0x05u || status == 0x06u) && handle == m_aclHandle && m_aclHandle != 0 &&
                        FindLinkKeySlot(m_aclPeerAddr) >= 0 && !m_authRetriedAfterKeyClear) {
                 ClearStoredLinkKeyFor(m_aclPeerAddr);
                 m_authRetriedAfterKeyClear = true;
@@ -1108,8 +1076,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                     u8 hidAddr[6];
                     if (BtHid_GetAddrByHandle(handle, hidAddr) && FindLinkKeySlot(hidAddr) >= 0) {
                         ClearStoredLinkKeyFor(hidAddr);
-                        LogInfo("[BT-SSP] Controller key refused (0x%02X); it has to pair again.",
-                                static_cast<unsigned>(status));
+                        LogInfo("[BT-SSP] Controller key refused (0x%02X); it has to pair again.", status);
                     }
                 }
                 BtHid_OnAuthComplete(handle, status);
@@ -1118,8 +1085,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             u8  status = evt[2];
             u16 handle = BT_READ_LE16(&evt[3]) & 0x0FFFu;
             u8  encEn  = evt[5];
-            LogInfo("[BT-SSP] Encryption status=0x%02X enc=%u handle=0x%04X.",
-                    static_cast<unsigned>(status), static_cast<unsigned>(encEn), static_cast<unsigned>(handle));
+            LogInfo("[BT-SSP] Encryption status=0x%02X enc=%u handle=0x%04X.", status, encEn, handle);
             if (BtHid_IsHandle(handle)) {
                 BtHid_OnSecurityReady(handle, (status == 0x00u && encEn != 0u));
             } else if (handle == m_aclHandle) {
@@ -1162,17 +1128,16 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             u16 h    = BT_READ_LE16(&evt[3]) & 0x0FFFu;
             u8  mode = evt[5];
             u16 ival = BT_READ_LE16(&evt[6]);
-            
+
             if (mode == 0x02u) {
                 u8 exitParams[2];
                 u16 hLe = BT_LE16(h);
                 memcpy(exitParams, &hLe, 2);
                 m_transport.sendHciCmd(HCI_OP_EXIT_SNIFF_MODE, exitParams, sizeof(exitParams));
-                
             }
         } else if (code == HCI_EVT_ROLE_CHANGE || code == HCI_EVT_MAX_SLOTS_CHANGE) {
         } else if (code == HCI_EVT_HARDWARE_ERROR && len >= 3) {
-            LogError("[BT-HCI] Hardware Error code=0x%02X.", static_cast<unsigned>(evt[2]));
+            LogError("[BT-HCI] Hardware Error code=0x%02X.", evt[2]);
         } else if (code == HCI_EVT_CONN_REQ && len >= 12) {
             u8 linkType = evt[11];
             if (linkType == 0x01u) {
@@ -1185,28 +1150,22 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 if (canAccept) {
                     bool outgoingPage = false;
                     if (m_hidPendingConnect) {
-                        m_transport.sendHciCmd(HCI_OP_CREATE_CONNECTION_CANCEL,
-                                               m_hidPendingTarget.bdAddr, 6);
+                        m_transport.sendHciCmd(HCI_OP_CREATE_CONNECTION_CANCEL, m_hidPendingTarget.bdAddr, 6);
                         m_hidPendingConnect = false;
                         m_hidPendingMs = 0u;
                         outgoingPage = true;
                     }
                     if (m_state == BT_CONN_ACL_PENDING) {
-                        m_transport.sendHciCmd(HCI_OP_CREATE_CONNECTION_CANCEL,
-                                               m_target.bdAddr, 6);
+                        m_transport.sendHciCmd(HCI_OP_CREATE_CONNECTION_CANCEL, m_target.bdAddr, 6);
                         m_state = BT_CONN_IDLE;
                         outgoingPage = true;
-                    }
-                    if (outgoingPage) {
-                        
                     }
                     memcpy(m_pendingInAddr, &evt[2], 6);
                     m_pendingInCod = inCod;
                     u8 acceptParams[7];
                     memcpy(&acceptParams[0], &evt[2], 6);
                     acceptParams[6] = inPeripheral ? 0x00u : 0x01u;
-                    LogInfo("[BT-ACL] Incoming connection CoD=0x%06X role=%s...",
-                            static_cast<unsigned>(inCod),
+                    LogInfo("[BT-ACL] Incoming connection CoD=0x%06X role=%s...", inCod,
                             inPeripheral ? "MASTER" : "SLAVE");
                     m_transport.sendHciCmd(HCI_OP_ACCEPT_CONN_REQ, acceptParams, sizeof(acceptParams));
                 }
@@ -1241,11 +1200,9 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                             m_transport.sendHciCmd(HCI_OP_WRITE_SCAN_ENABLE, &scanEn, 1u);
                         }
                     } else {
-                        if (BtHid_IsMacConnected(m_hidPendingTarget.macStr)) {
-                            
-                        } else {
+                        if (!(BtHid_IsMacConnected(m_hidPendingTarget.macStr))) {
                             LogError("[BT-HID] Connection failed, status=0x%02X [%s].",
-                                     static_cast<unsigned>(status), m_hidPendingTarget.macStr);
+                                     status, m_hidPendingTarget.macStr);
                             if (status != 0x04u) {
                                 ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
                             }
@@ -1260,8 +1217,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         if (inCod == 0u && mIdx >= 0) inCod = m_savedMeta[mIdx].cod;
                         const u32 inMajor = (inCod >> 8) & 0x1Fu;
                         if (inCod != 0u && inMajor == 0x04u) {
-                            LogInfo("[BT-ACL] A second sound device was refused, h=0x%04X.",
-                                    static_cast<unsigned>(handle));
+                            LogInfo("[BT-ACL] A second sound device was refused, h=0x%04X.", handle);
                             DisconnectAclHandle(handle);
                             return;
                         }
@@ -1286,8 +1242,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                                 RequestRemoteName(&evt[5]);
                             }
                         } else {
-                            LogError("[BT-HID] Incoming h=0x%04X [%s] refused: no free slot.",
-                                     static_cast<unsigned>(handle), macStr);
+                            LogError("[BT-HID] Incoming h=0x%04X [%s] refused: no free slot.", handle, macStr);
                             DisconnectAclHandle(handle);
                         }
                     }
@@ -1333,8 +1288,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                             m_hidPendingMs      = 0u;
                             m_incomingWaitAvdtp = false;
                             AllocHidReasmSlot(handle);
-                            BtHid_OnAclConnected(handle, &evt[5], macStr, useName,
-                                                 cod ? cod : 0x002508u, false);
+                            BtHid_OnAclConnected(handle, &evt[5], macStr, useName, cod ? cod : 0x002508u, false);
                             if (useName[0] == '\0') {
                                 RequestRemoteName(&evt[5]);
                             }
@@ -1365,15 +1319,12 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                                 m_incomingAvdtpWaitMs = 0u;
                                 m_avdtpRequested      = false;
                                 m_state               = BT_CONN_ACL_OPEN;
-                                
                             } else {
                                 m_incomingWaitAvdtp   = false;
                                 m_avdtpRequested      = true;
                                 m_state               = BT_CONN_L2CAP_AVDTP_OPENING;
 
-                                LogInfo("[BT-ACL] Linked h=0x%04X [%s] CoD=0x%06X.",
-                                        static_cast<unsigned>(handle), m_aclPeerMac,
-                                        static_cast<unsigned>(cod));
+                                LogInfo("[BT-ACL] Linked h=0x%04X [%s] CoD=0x%06X.", handle, m_aclPeerMac, cod);
                                 if (m_manualConnect) {
                                     ShowConsoleNotification(L"AnyLink 360: Bluetooth device connected");
                                 }
@@ -1385,16 +1336,12 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         FormatBtMacStack(&evt[5], lateMac);
                         const bool already = BtHid_IsMacConnected(lateMac) ||
                             (m_aclHandle != 0u && memcmp(m_aclPeerAddr, &evt[5], 6) == 0);
-                        if (already) {
-                            
-                        } else {
+                        if (!(already)) {
                             const bool pendingTarget = m_state == BT_CONN_ACL_PENDING &&
                                 memcmp(&evt[5], m_target.bdAddr, 6) == 0;
-                            if (pendingTarget && !m_manualConnect && status == 0x04u) {
-                                
-                            } else {
+                            if (!(pendingTarget && !m_manualConnect && status == 0x04u)) {
                                 LogError("[BT-ACL] Connection failed, status=0x%02X [%s] (pending=%d).",
-                                         static_cast<unsigned>(status), lateMac, pendingTarget ? 1 : 0);
+                                         status, lateMac, pendingTarget ? 1 : 0);
                             }
                             if (pendingTarget) {
                                 m_state = BT_CONN_FAILED;
@@ -1416,11 +1363,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 const int scanActive = BtDriver_IsScanActive() ? 1 : 0;
                 m_lastDiagBadAcl = badNow;
                 LogInfo("[BT-ACL] Disconnected h=0x%04X st=0x%02X reason=0x%02X badAclDelta=%u scanActive=%d stream=%d.",
-                        static_cast<unsigned>(handle),
-                        static_cast<unsigned>(status),
-                        static_cast<unsigned>(reason),
-                        static_cast<unsigned>(badDelta), scanActive,
-                        m_streamActive ? 1 : 0);
+                        handle, status, reason, badDelta, scanActive, m_streamActive ? 1 : 0);
             }
             if (BtHid_IsHandle(handle)) {
                 FreeHidReasmSlot(handle);
@@ -1445,10 +1388,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
         }
         const u8* body = sigData + off + sizeof(L2capSigHeader);
         m_elapsedMs = 0;
-
-        if (!m_streamActive) {
-            
-        }
 
         if (sig->code == L2CAP_SIG_INFO_REQ && cmdLen >= 2u) {
             u16 infoType = BT_READ_LE16(body);
@@ -1486,13 +1425,8 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
             static DWORD s_lastRejectMs  = 0u;
             const DWORD nowRejMs = AnyLink_NowMs();
             const bool repeatedUnknown =
-                (psm != L2CAP_PSM_SDP && psm != L2CAP_PSM_AVDTP &&
-                 psm != L2CAP_PSM_HID_CTRL &&
-                 psm != L2CAP_PSM_HID_INTR &&
-                 psm == s_lastRejectPsm && (nowRejMs - s_lastRejectMs) < 5000u);
-            if (!repeatedUnknown) {
-                
-            }
+                (psm != L2CAP_PSM_SDP && psm != L2CAP_PSM_AVDTP && psm != L2CAP_PSM_HID_CTRL &&
+                 psm != L2CAP_PSM_HID_INTR && psm == s_lastRejectPsm && (nowRejMs - s_lastRejectMs) < 5000u);
             if (psm == L2CAP_PSM_SDP) {
                 m_sdpInDcid       = remoteScid;
                 m_sdpInLocalConf  = false;
@@ -1518,14 +1452,12 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                 }
             } else if (psm == L2CAP_PSM_HID_CTRL || psm == L2CAP_PSM_HID_INTR) {
                 if (!m_streamActive && m_aclHandle != 0u && BtHid_HasFreeSlot()) {
-                    PromoteActiveAclToHid(m_aclHandle, sigData + off,
-                                          static_cast<u16>(sigLen - off));
+                    PromoteActiveAclToHid(m_aclHandle, sigData + off, static_cast<u16>(sigLen - off));
                     return;
                 }
                 SendL2capConnRsp(sig->id, 0x0000u, remoteScid, 0x0004u, 0x0000u);
             } else {
-                if (repeatedUnknown) {
-                } else {
+                if (!(repeatedUnknown)) {
                     s_lastRejectPsm = psm;
                     s_lastRejectMs  = nowRejMs;
                     SendL2capConnRsp(sig->id, 0x0000u, remoteScid, 0x0002u, 0x0000u);
@@ -1538,11 +1470,10 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
             u16 result = BT_LE16(rsp->resultLe);
             u16 status = BT_LE16(rsp->statusLe);
             if (result == 0x0001u) {
-                
             } else if (result == 0x0000u) {
                 if (scid == L2CAP_SCID_SDP) {
                     m_sdpDcid = dcid;
-                    
+
                     SendL2capConfigReq(dcid, true);
                     if (!m_avdtpRequested) {
                         m_avdtpRequested = true;
@@ -1551,15 +1482,14 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                     }
                 } else if (scid == L2CAP_SCID_AVDTP_SIG) {
                     m_avdtpSigDcid = dcid;
-                    
+
                     SendL2capConfigReq(dcid, true);
                 } else if (scid == L2CAP_SCID_AVDTP_MEDIA) {
                     m_avdtpMediaDcid = dcid;
-                    
+
                     SendL2capConfigReq(dcid, true);
                 }
             } else if (result == 0x0003u) {
-                
                 m_authPendingForL2cap = true;
                 u8 authParams[2];
                 u16 hLe = BT_LE16(m_aclHandle);
@@ -1567,11 +1497,9 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                 m_transport.sendHciCmd(HCI_OP_AUTH_REQUESTED, authParams, sizeof(authParams));
             } else {
                 if (m_hidDetected) {
-                    
                     return;
                 }
-                LogError("[BT-L2CAP] Channel refused SCID=0x%04X res=0x%04X status=0x%04X.",
-                         static_cast<unsigned>(scid), static_cast<unsigned>(result), static_cast<unsigned>(status));
+                LogError("[BT-L2CAP] Channel refused SCID=0x%04X res=0x%04X status=0x%04X.", scid, result, status);
                 if (scid == L2CAP_SCID_SDP && !m_avdtpRequested) {
                     m_avdtpRequested = true;
                     m_state = BT_CONN_L2CAP_AVDTP_OPENING;
@@ -1604,7 +1532,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                         if (mtu >= 128u && mtu <= 1024u) {
                             m_remoteMediaMtu = mtu;
                         }
-                        
                     }
                     optOff = static_cast<u16>(optOff + 2u + optLen);
                 }
@@ -1673,8 +1600,7 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                     const int scanActive = BtDriver_IsScanActive() ? 1 : 0;
                     m_lastDiagBadAcl = badNow;
                     LogInfo("[BT-L2CAP] Sound channel closed by the device (dcid=0x%04X), badAclDelta=%u scanActive=%d.",
-                            static_cast<unsigned>(dcid),
-                            static_cast<unsigned>(badDelta), scanActive);
+                            dcid, badDelta, scanActive);
                 }
                 if (dcid == L2CAP_SCID_AVDTP_SIG) {
                     m_state = BT_CONN_FAILED;
@@ -1689,8 +1615,7 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
             }
         } else if (sig->code == L2CAP_SIG_CMD_REJECT && cmdLen >= 2u) {
             u16 reason = BT_READ_LE16(body);
-            LogError("[BT-L2CAP] Command Reject id=%u reason=0x%04X.",
-                     static_cast<unsigned>(sig->id), static_cast<unsigned>(reason));
+            LogError("[BT-L2CAP] Command Reject id=%u reason=0x%04X.", sig->id, reason);
         }
 
         off = static_cast<u16>(off + sizeof(L2capSigHeader) + cmdLen);
@@ -1767,9 +1692,8 @@ void BtStack::HandleSdpRequest(const u8* data, u16 len) {
             rspLen = 10u;
         }
     } else if (pduId == 0x04u) {
-        if (!match && inspectLen >= 4u &&
-            params[0] == 0x00u && params[1] == 0x01u &&
-            params[2] == 0x00u && params[3] == 0x01u) {
+        if (!match && inspectLen >= 4u && params[0] == 0x00u && params[1] == 0x01u && params[2] == 0x00u &&
+            params[3] == 0x01u) {
             match = true;
         }
         rsp[0] = 0x05u;
@@ -1799,7 +1723,6 @@ void BtStack::HandleSdpRequest(const u8* data, u16 len) {
     }
 
     if (rspLen > 0) {
-        
         SendL2capData(m_sdpInDcid, rsp, rspLen);
     }
 }
@@ -1816,8 +1739,6 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
     const u8* params = data + 2;
     const u16 pLen   = static_cast<u16>(len - 2u);
     m_elapsedMs = 0;
-
-    
 
     if (pktType != 0x00u) {
         return;
@@ -1886,8 +1807,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
                 if (m_aclHandle != 0u) {
                     DisconnectAclHandle(m_aclHandle);
                 }
-                LogInfo("[BT-AVDTP] Stream closed by the device, sig=0x%02X.",
-                        static_cast<unsigned>(sigId));
+                LogInfo("[BT-AVDTP] Stream closed by the device, sig=0x%02X.", sigId);
             }
         }
         return;
@@ -1895,8 +1815,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
 
     if (msgType == AVDTP_MSG_RESPONSE_REJECT) {
         u8 errCode = (pLen > 0) ? params[0] : 0xFFu;
-        LogError("[BT-AVDTP] Refused by the device, sig=0x%02X err=0x%02X.",
-                 static_cast<unsigned>(sigId), static_cast<unsigned>(errCode));
+        LogError("[BT-AVDTP] Refused by the device, sig=0x%02X err=0x%02X.", sigId, errCode);
         m_state        = BT_CONN_FAILED;
         m_streamActive = false;
         ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
@@ -1926,7 +1845,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
         }
         m_remoteSeid = chosenSeid;
         m_avdtpStage = AVDTP_STAGE_WAIT_CAPS;
-        
+
         u8 seidParam = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
         SendAvdtpCommand(AVDTP_SIG_GET_CAPABILITIES, &seidParam, 1);
     } else if (sigId == AVDTP_SIG_GET_CAPABILITIES && m_avdtpStage == AVDTP_STAGE_WAIT_CAPS) {
@@ -1948,11 +1867,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
                 u8 b1    = params[pos + 5u];
                 u8 minBp = params[pos + 6u];
                 u8 maxBp = params[pos + 7u];
-                LogInfo("[BT-AVDTP] Device SBC caps: b0=0x%02X b1=0x%02X bp=%u..%u",
-                        static_cast<unsigned>(b0),
-                        static_cast<unsigned>(b1),
-                        static_cast<unsigned>(minBp),
-                        static_cast<unsigned>(maxBp));
+                LogInfo("[BT-AVDTP] Device SBC caps: b0=0x%02X b1=0x%02X bp=%u..%u", b0, b1, minBp, maxBp);
 
                 chosenRate = ((b0 & 0x10u) != 0u) ? 48000 : 44100;
                 if ((b0 & 0x01u) != 0u) {
@@ -1988,8 +1903,6 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
         m_jointStereo = chosenJoint;
         m_avdtpStage  = AVDTP_STAGE_WAIT_SET_CONF;
 
-        
-
         const u8 freqBit = (m_sampleRate == 44100) ? 0x20u : 0x10u;
         const u8 modeBit = m_jointStereo ? 0x01u : 0x02u;
         u8 cfg[12];
@@ -2008,12 +1921,12 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
         SendAvdtpCommand(AVDTP_SIG_SET_CONFIGURATION, cfg, sizeof(cfg));
     } else if (sigId == AVDTP_SIG_SET_CONFIGURATION && m_avdtpStage == AVDTP_STAGE_WAIT_SET_CONF) {
         m_avdtpStage = AVDTP_STAGE_WAIT_OPEN;
-        
+
         u8 seidParam = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
         SendAvdtpCommand(AVDTP_SIG_OPEN, &seidParam, 1);
     } else if (sigId == AVDTP_SIG_OPEN && m_avdtpStage == AVDTP_STAGE_WAIT_OPEN) {
         m_avdtpStage = AVDTP_STAGE_WAIT_MEDIA_L2CAP;
-        
+
         SendL2capConnReq(L2CAP_PSM_AVDTP, L2CAP_SCID_AVDTP_MEDIA);
     } else if (sigId == AVDTP_SIG_START && m_avdtpStage == AVDTP_STAGE_WAIT_START) {
         m_avdtpStage   = AVDTP_STAGE_STREAMING;
@@ -2021,11 +1934,8 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
         m_streamActive = true;
         m_rtpSeqNum    = 1u;
         m_rtpTimestamp = 0u;
-        LogInfo("[BT-AVDTP] Streaming SBC (%dHz %s bp=%u) to [%s].",
-                m_sampleRate,
-                m_jointStereo ? "JointStereo" : "Stereo",
-                static_cast<unsigned>(m_bitpool),
-                m_target.macStr);
+        LogInfo("[BT-AVDTP] Streaming SBC (%dHz %s bp=%u) to [%s].", m_sampleRate,
+                m_jointStereo ? "JointStereo" : "Stereo", m_bitpool, m_target.macStr);
         ShowConsoleNotification(L"AnyLink 360: Bluetooth sound on");
     }
 }
@@ -2123,9 +2033,7 @@ void BtStack::OnAclPacket(const u8* data, u16 len) {
                     r.expectedLen = static_cast<u16>(sizeof(L2capHeader) + l2Len);
                 }
             }
-            if (r.expectedLen >= sizeof(L2capHeader) &&
-                r.expectedLen <= sizeof(r.buf) &&
-                r.len >= r.expectedLen) {
+            if (r.expectedLen >= sizeof(L2capHeader) && r.expectedLen <= sizeof(r.buf) && r.len >= r.expectedLen) {
                 HandleHidL2capPdu(handle, r.buf, r.expectedLen);
                 r.len         = 0u;
                 r.expectedLen = 0u;
@@ -2143,12 +2051,10 @@ void BtStack::OnAclPacket(const u8* data, u16 len) {
         }
         if (!m_streamActive && m_aclRxLogged < 40u) {
             ++m_aclRxLogged;
-            
         }
 
         if (pbFlag == 0x01u) {
-            if (m_aclReasmLen == 0 ||
-                static_cast<size_t>(m_aclReasmLen) + avail > sizeof(m_aclReasm)) {
+            if (m_aclReasmLen == 0 || static_cast<size_t>(m_aclReasmLen) + avail > sizeof(m_aclReasm)) {
                 m_aclReasmLen    = 0;
                 m_aclExpectedLen = 0;
                 return;
@@ -2169,8 +2075,7 @@ void BtStack::OnAclPacket(const u8* data, u16 len) {
             }
         }
 
-        if (m_aclExpectedLen >= sizeof(L2capHeader) &&
-            m_aclExpectedLen <= sizeof(m_aclReasm) &&
+        if (m_aclExpectedLen >= sizeof(L2capHeader) && m_aclExpectedLen <= sizeof(m_aclReasm) &&
             m_aclReasmLen >= m_aclExpectedLen) {
             HandleL2capPdu(m_aclReasm, m_aclExpectedLen);
             m_aclReasmLen    = 0;
@@ -2184,9 +2089,8 @@ void BtStack::OnAclPacket(const u8* data, u16 len) {
 }
 
 bool BtStack::SendA2dpMediaPacket(const u8* sbcFrames, u16 sbcBytes, u8 frameCount, u32 pcmSamples) {
-    if (!m_streamActive || m_aclHandle == 0 || m_avdtpMediaDcid == 0 ||
-        !sbcFrames || sbcBytes == 0 || frameCount == 0 ||
-        (17u + sbcBytes) > 640u) {
+    if (!m_streamActive || m_aclHandle == 0 || m_avdtpMediaDcid == 0 || !sbcFrames || sbcBytes == 0 ||
+        frameCount == 0 || (17u + sbcBytes) > 640u) {
         return false;
     }
 
@@ -2218,9 +2122,8 @@ void BtStack::Tick(u32 elapsedMs) {
 
     if (m_bleEnabled) {
         const bool hogpActive = BleHogp_IsConnecting() || BleHogp_IsPadReady();
-        const bool radioBusy = BtScanPolicy::RadioBusy(
-            hogpActive, m_streamActive, m_brInquiryActive, false,
-            IsAudioBusy(), m_hidPendingConnect);
+        const bool radioBusy = BtScanPolicy::RadioBusy(hogpActive, m_streamActive, m_brInquiryActive, false,
+                                                       IsAudioBusy(), m_hidPendingConnect);
         if (radioBusy) {
             m_bleRetryMs = 0u;
             m_bleScanActiveMs = 0u;
@@ -2236,10 +2139,7 @@ void BtStack::Tick(u32 elapsedMs) {
             m_bleScanActiveMs = 0u;
             m_bleRetryMs += elapsedMs;
             if (!BleHogp_IsReconnectSuppressed() &&
-                BtScanPolicy::ShouldStartBle(m_bleEnabled, hogpActive, m_streamActive,
-                                             m_brInquiryActive, false,
-                                             IsAudioBusy(), m_hidPendingConnect,
-                                             false, m_bleRetryMs)) {
+                BtScanPolicy::ShouldStartBle(m_bleEnabled, hogpActive, m_streamActive, m_brInquiryActive, false, IsAudioBusy(), m_hidPendingConnect, false, m_bleRetryMs)) {
                 m_bleRetryMs = 0u;
                 m_bleScanActiveMs = 0u;
                 BleLink_StartScan();
@@ -2261,8 +2161,7 @@ void BtStack::Tick(u32 elapsedMs) {
         if (m_creditWaitMs >= 1200u) {
             if (g_creditRecoveryLogs < 5u) {
                 ++g_creditRecoveryLogs;
-                LogInfo("[BT-ACL] Recovering send credits (inFlight=%u, stream=%d)",
-                        static_cast<unsigned>(m_inFlightAclPackets),
+                LogInfo("[BT-ACL] Recovering send credits (inFlight=%u, stream=%d)", m_inFlightAclPackets,
                         m_streamActive ? 1 : 0);
             }
             m_creditWaitMs       = 0;
@@ -2283,24 +2182,19 @@ void BtStack::Tick(u32 elapsedMs) {
             m_avdtpRequested      = true;
             m_state               = BT_CONN_L2CAP_AVDTP_OPENING;
             m_elapsedMs           = 0u;
-            
+
             SendL2capConnReq(L2CAP_PSM_AVDTP, L2CAP_SCID_AVDTP_SIG);
         }
     }
 
-    if (m_state != BT_CONN_ACL_PENDING &&
-        m_state != BT_CONN_L2CAP_SDP_OPENING &&
-        m_state != BT_CONN_L2CAP_AVDTP_OPENING &&
-        m_state != BT_CONN_AVDTP_SIGNALING) {
+    if (m_state != BT_CONN_ACL_PENDING && m_state != BT_CONN_L2CAP_SDP_OPENING &&
+        m_state != BT_CONN_L2CAP_AVDTP_OPENING && m_state != BT_CONN_AVDTP_SIGNALING) {
         return;
     }
 
     m_elapsedMs += elapsedMs;
     if (m_elapsedMs >= kBtConnectTimeoutMs) {
-        LogError("[BT-ACL] Timed out connecting to [%s] (state=%d avdtp=%d).",
-                 m_target.macStr,
-                 static_cast<int>(m_state),
-                 static_cast<int>(m_avdtpStage));
+        LogError("[BT-ACL] Timed out connecting to [%s] (state=%d avdtp=%d).", m_target.macStr, m_state, m_avdtpStage);
         CancelOrDisconnect();
         m_state = BT_CONN_FAILED;
         ShowConsoleNotification(L"AnyLink 360: the Bluetooth device does not answer");

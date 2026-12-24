@@ -9,7 +9,6 @@ UsbBtDetector::UsbBtDetector() {
 }
 
 bool UsbBtDetector::Initialize() {
-    
     return true;
 }
 

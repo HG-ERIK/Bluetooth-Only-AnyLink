@@ -43,24 +43,19 @@ typedef struct _FWSTORE_FILE_STANDARD_INFORMATION {
 } FWSTORE_FILE_STANDARD_INFORMATION, *PFWSTORE_FILE_STANDARD_INFORMATION;
 
 extern "C" {
-    LONG __stdcall NtCreateFile(
-        PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
-        PFWSTORE_OBJECT_ATTRIBUTES ObjectAttributes,
-        PFWSTORE_IO_STATUS_BLOCK IoStatusBlock,
-        PLARGE_INTEGER AllocationSize, ULONG FileAttributes,
-        ULONG ShareAccess, ULONG CreateDisposition, ULONG CreateOptions);
-    LONG __stdcall NtReadFile(
-        HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext,
-        PFWSTORE_IO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length,
-        PLARGE_INTEGER ByteOffset);
-    LONG __stdcall NtQueryInformationFile(
-        HANDLE FileHandle, PFWSTORE_IO_STATUS_BLOCK IoStatusBlock,
-        PVOID FileInformation, ULONG Length, ULONG FileInformationClass);
+    LONG __stdcall NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
+                                PFWSTORE_OBJECT_ATTRIBUTES ObjectAttributes, PFWSTORE_IO_STATUS_BLOCK IoStatusBlock,
+                                PLARGE_INTEGER AllocationSize, ULONG FileAttributes, ULONG ShareAccess,
+                                ULONG CreateDisposition, ULONG CreateOptions);
+    LONG __stdcall NtReadFile(HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext,
+                              PFWSTORE_IO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length,
+                              PLARGE_INTEGER ByteOffset);
+    LONG __stdcall NtQueryInformationFile(HANDLE FileHandle, PFWSTORE_IO_STATUS_BLOCK IoStatusBlock,
+                                          PVOID FileInformation, ULONG Length, ULONG FileInformationClass);
     LONG __stdcall NtClose(HANDLE Handle);
 }
 
 namespace {
-
 const char* const kFwRoots[] = {
     "Hdd1:\\Apps\\AnyLink 360",
     "Hdd:\\Apps\\AnyLink 360",
@@ -177,8 +172,7 @@ static LONG OpenFileNtStatus(const char* rawPath, bool asDirectory, HANDLE* outH
             const ULONG opts = asDirectory ? 0x00000021u : 0x00000020u;
             LONG st = NtCreateFile(&h, 0x00100001u, &objAttr, &ios, NULL,
                                    asDirectory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL,
-                                   FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                   1u, opts);
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, 1u, opts);
             lastSt = st;
             if (st == 0 && h != NULL) {
                 if (outHandle) *outHandle = h;
@@ -191,7 +185,6 @@ static LONG OpenFileNtStatus(const char* rawPath, bool asDirectory, HANDLE* outH
     }
     return lastSt;
 }
-
 }
 
 const char* FwStore_GetRootsLabel() {
@@ -205,8 +198,7 @@ bool FwStore_DirExists(const char* dirPath) {
     return (attrs != static_cast<DWORD>(0xFFFFFFFFu)) && ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0u);
 }
 
-bool FwStore_ValidateCandidate(const char* name, const u8* hdr, size_t got, u32 fileSize,
-                               const char** outReason) {
+bool FwStore_ValidateCandidate(const char* name, const u8* hdr, size_t got, u32 fileSize, const char** outReason) {
     if (outReason) *outReason = "ok";
     if (fileSize == 0u) {
         if (outReason) *outReason = "vacio_0B";
@@ -222,9 +214,7 @@ bool FwStore_ValidateCandidate(const char* name, const u8* hdr, size_t got, u32 
         return false;
     }
     const bool looksText = (got >= 4u &&
-        (hdr[0] == '<' || memcmp(hdr, "<!DO", 4) == 0 ||
-         memcmp(hdr, "<htm", 4) == 0 || memcmp(hdr, "HTTP", 4) == 0 ||
-         memcmp(hdr, "404:", 4) == 0 || memcmp(hdr, "Not ", 4) == 0));
+                            (hdr[0] == '<' || memcmp(hdr, "<!DO", 4) == 0 || memcmp(hdr, "<htm", 4) == 0 || memcmp(hdr, "HTTP", 4) == 0 || memcmp(hdr, "404:", 4) == 0 || memcmp(hdr, "Not ", 4) == 0));
     if (looksText) {
         if (outReason) *outReason = "formato_html_o_texto";
         return false;
@@ -350,28 +340,23 @@ static void LogFirmwareSearchDiagnostics(const char* appsDir, const char* const*
                 FwStore_Close(&probe);
                 const char* reason = "ok";
                 if (!FwStore_ValidateCandidate(names[c], hdr, got, sz, &reason)) {
-                    LogError("[BT-FW-STORE]     '%s': refused (%u B, %s)",
-                             names[c], static_cast<unsigned>(sz), reason);
+                    LogError("[BT-FW-STORE]     '%s': refused (%u B, %s)", names[c], sz, reason);
                 } else {
-                    LogInfo("[BT-FW-STORE]     '%s': found (%u B)",
-                            names[c], static_cast<unsigned>(sz));
+                    LogInfo("[BT-FW-STORE]     '%s': found (%u B)", names[c], sz);
                 }
             } else {
                 const LONG st = OpenFileNtStatus(candPath, false, NULL);
-                const bool missing = (st == static_cast<LONG>(0xC0000034L) ||
-                                      st == static_cast<LONG>(0xC000003AL) ||
+                const bool missing = (st == static_cast<LONG>(0xC0000034L) || st == static_cast<LONG>(0xC000003AL) ||
                                       st == static_cast<LONG>(0xC000000FL));
-                LogInfo("[BT-FW-STORE]     '%s': %s (nt=0x%08X)",
-                        names[c], missing ? "NO_EXISTE" : "FALLO_APERTURA",
-                        static_cast<unsigned>(st));
+                LogInfo("[BT-FW-STORE]     '%s': %s (nt=0x%08X)", names[c], missing ? "NO_EXISTE" : "FALLO_APERTURA",
+                        st);
             }
         }
     }
 }
 
-bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int count,
-                             const char** outName, char* outPath, size_t outCap,
-                             char* outRoot, size_t rootCap) {
+bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int count, const char** outName,
+                             char* outPath, size_t outCap, char* outRoot, size_t rootCap) {
     if (!names || count <= 0 || !outPath || outCap == 0u) return false;
     const char* roots[16];
     int rootCount = 0;
@@ -399,8 +384,7 @@ bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int 
             FwStore_Close(&probe);
             const char* reason = "ok";
             if (!FwStore_ValidateCandidate(name, hdr, got, sz, &reason)) {
-                LogError("[BT-FW-STORE] Refused '%s' (%u B, %s).",
-                         outPath, static_cast<unsigned>(sz), reason);
+                LogError("[BT-FW-STORE] Refused '%s' (%u B, %s).", outPath, sz, reason);
                 continue;
             }
             if (outName) *outName = name;
@@ -408,7 +392,7 @@ bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int 
                 _snprintf(outRoot, rootCap, "%s", roots[r]);
                 outRoot[rootCap - 1u] = '\0';
             }
-            LogInfo("[BT-FW-STORE] Found '%s' (%u B).", outPath, static_cast<unsigned>(sz));
+            LogInfo("[BT-FW-STORE] Found '%s' (%u B).", outPath, sz);
             return true;
         }
     }
@@ -418,9 +402,8 @@ bool FwStore_FindAnyFirmware(const char* appsDir, const char* const* names, int 
     return false;
 }
 
-bool FwStore_FindFirmware(const char* appsDir, const char* name,
-                          char* outPath, size_t outCap,
-                          char* outRoot, size_t rootCap) {
+bool FwStore_FindFirmware(const char* appsDir, const char* name, char* outPath, size_t outCap, char* outRoot,
+                          size_t rootCap) {
     if (!name || name[0] == '\0' || !outPath || outCap == 0u) return false;
     const char* single[1] = { name };
     return FwStore_FindAnyFirmware(appsDir, single, 1, NULL, outPath, outCap, outRoot, rootCap);

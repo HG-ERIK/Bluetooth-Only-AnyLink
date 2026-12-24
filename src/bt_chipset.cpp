@@ -18,8 +18,7 @@ bool BtChipset_SendHciWait(BtChipsetContext* ctx, u16 opcode, const u8* params, 
     if (!ctx || !ctx->sendHciCmdWait) return false;
     u8 tmp[260];
     u16 len = 0;
-    const bool ok = ctx->sendHciCmdWait(ctx->user, opcode, params, plen,
-                                        tmp, sizeof(tmp), &len, timeoutMs);
+    const bool ok = ctx->sendHciCmdWait(ctx->user, opcode, params, plen, tmp, sizeof(tmp), &len, timeoutMs);
     if (evt && evtCap > 0u) {
         u16 copy = (len < evtCap) ? len : evtCap;
         memcpy(evt, tmp, copy);
@@ -50,8 +49,7 @@ bool BtChipset_VerifyPostReset(BtChipsetContext* ctx) {
     }
     if (ctx->delayMs) ctx->delayMs(ctx->user, 150u);
     len = 0;
-    if (!BtChipset_SendHciWait(ctx, 0x1001u, NULL, 0u, evt, sizeof(evt), &len, 1500u) ||
-        len < 14u || evt[5] != 0x00u) {
+    if (!BtChipset_SendHciWait(ctx, 0x1001u, NULL, 0u, evt, sizeof(evt), &len, 1500u) || len < 14u || evt[5] != 0x00u) {
         _snprintf(ctx->reason, sizeof(ctx->reason) - 1u, "Post-FW Read_Local_Version failed");
         ctx->reason[sizeof(ctx->reason) - 1u] = '\0';
         return false;

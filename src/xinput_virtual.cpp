@@ -36,7 +36,6 @@ extern "C" {
 }
 
 namespace {
-
 static const DWORD kCtxBase     = 0x10000005u;
 static const DWORD kVirtualUid  = 0xA7553952u;
 static const DWORD kBindAddr17559 = 0x816D9060u;
@@ -44,12 +43,10 @@ static const DWORD kBindAddr17489 = 0x817A34B8u;
 
 typedef LONG (*XInputdReadState_t)(DWORD ctx, DWORD* pkt, XINPUT_GAMEPAD* pad, DWORD* unk);
 typedef DWORD (*XamInputGetState_t)(DWORD user, DWORD flags, XINPUT_STATE* state);
-typedef DWORD (*XamInputSetState_t)(DWORD user, DWORD flags, XINPUT_VIBRATION* vib,
-                                    BYTE amp, BYTE freq, BYTE off);
+typedef DWORD (*XamInputSetState_t)(DWORD user, DWORD flags, XINPUT_VIBRATION* vib, BYTE amp, BYTE freq, BYTE off);
 typedef DWORD (*XamInputGetCaps_t)(DWORD user, DWORD flags, XINPUT_CAPABILITIES* caps);
 typedef DWORD (*XamInputGetCapsEx_t)(DWORD unk, DWORD user, DWORD flags, void* caps);
-typedef int   (*XamUserBindDeviceCallback_t)(DWORD uid, DWORD ctx, BYTE category,
-                                             BYTE disconnect, BYTE* outUser);
+typedef int   (*XamUserBindDeviceCallback_t)(DWORD uid, DWORD ctx, BYTE category, BYTE disconnect, BYTE* outUser);
 typedef VOID  (*XamInputSendXenonButtonPress_t)(DWORD dwUserIndex);
 
 bool IsSupportedKernelBuild(WORD build) {
@@ -86,8 +83,6 @@ static XamUserBindDeviceCallback_t g_bind = NULL;
 static XamInputSendXenonButtonPress_t g_pfnSendXenon = NULL;
 static volatile LONG g_vibrationScale = 100;
 static volatile LONG g_overlayCapture = 0;
-static volatile LONG g_overlayButtons = 0;
-static volatile LONG g_overlayThumbLX = 0;
 static volatile LONG g_overlaySeenMs  = 0;
 
 static const int kMaxXvSlots = 4;
@@ -119,9 +114,9 @@ static volatile LONG g_xamBindLockState = 0;
 static void EnsureXamBindLock() {
     if (InterlockedCompareExchange(&g_xamBindLockState, 1, 0) == 0) {
         InitializeCriticalSection(&g_xamBindLock);
-        InterlockedExchange(&g_xamBindLockState, 2);
+        g_xamBindLockState = 2;
     } else {
-        while (InterlockedCompareExchange(&g_xamBindLockState, 0, 0) == 1) {
+        while (g_xamBindLockState == 1) {
             Sleep(1);
         }
     }
@@ -138,7 +133,7 @@ static ReentGuardTable g_reentGetCapsStd;
 static ReentGuardTable g_reentGetState;
 
 static void ResetReentGuard(ReentGuardTable& tbl) {
-    for (int i = 0; i < 8; ++i) InterlockedExchange(&tbl.tids[i], 0);
+    for (int i = 0; i < 8; ++i) tbl.tids[i] = 0;
 }
 
 static bool EnterGuard(ReentGuardTable& tbl, int& outSlot) {
@@ -146,7 +141,7 @@ static bool EnterGuard(ReentGuardTable& tbl, int& outSlot) {
     const LONG tid = static_cast<LONG>(GetCurrentThreadId());
     if (tid == 0) return false;
     for (int i = 0; i < 8; ++i) {
-        if (InterlockedCompareExchange(&tbl.tids[i], 0, 0) == tid) {
+        if (tbl.tids[i] == tid) {
             return false;
         }
     }
@@ -161,7 +156,7 @@ static bool EnterGuard(ReentGuardTable& tbl, int& outSlot) {
 
 static void LeaveGuard(ReentGuardTable& tbl, int slot) {
     if (slot >= 0 && slot < 8) {
-        InterlockedExchange(&tbl.tids[slot], 0);
+        tbl.tids[slot] = 0;
     }
 }
 static volatile LONG g_hookFault = 0;
@@ -177,8 +172,6 @@ static volatile LONG g_ogServedLogged = 0;
 static volatile LONG g_ogSetStateStored = 0;
 static volatile LONG g_ogSetStateLogged = 0;
 static volatile LONG g_ogRumblePushLogged = 0;
-static volatile LONG g_ogLastLeft = 0;
-static volatile LONG g_ogLastRight = 0;
 
 static void InitXvSlots() {
     for (int i = 0; i < kMaxXvSlots; ++i) {
@@ -193,14 +186,13 @@ static void InitXvSlots() {
 static int FindSlotByContext(DWORD ctx) {
     if (ctx < kCtxBase || ctx >= kCtxBase + static_cast<DWORD>(kMaxXvSlots)) return -1;
     const int idx = static_cast<int>(ctx - kCtxBase);
-    return (InterlockedCompareExchange(&g_vslots[idx].active, 0, 0) != 0) ? idx : -1;
+    return (g_vslots[idx].active != 0) ? idx : -1;
 }
 
 static int FindSlotBySource(u8 srcType, u8 srcSlot) {
     for (int i = 0; i < kMaxXvSlots; ++i) {
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) == 0) continue;
-        if (InterlockedCompareExchange(&g_vslots[i].srcType, 0, 0) == static_cast<LONG>(srcType) &&
-            InterlockedCompareExchange(&g_vslots[i].srcSlot, 0, 0) == static_cast<LONG>(srcSlot)) {
+        if (g_vslots[i].active == 0) continue;
+        if (g_vslots[i].srcType == static_cast<LONG>(srcType) && g_vslots[i].srcSlot == static_cast<LONG>(srcSlot)) {
             return i;
         }
     }
@@ -213,8 +205,8 @@ static int FindSlotByUser(DWORD reqUser, int skipSlot = -1) {
         LONG bestUser = 99;
         for (int i = 0; i < kMaxXvSlots; ++i) {
             if (i == skipSlot) continue;
-            if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) == 0) continue;
-            const LONG u = InterlockedCompareExchange(&g_vslots[i].user, 0, 0);
+            if (g_vslots[i].active == 0) continue;
+            const LONG u = g_vslots[i].user;
             if (u >= 0 && u < bestUser) {
                 bestUser = u;
                 bestSlot = i;
@@ -225,8 +217,7 @@ static int FindSlotByUser(DWORD reqUser, int skipSlot = -1) {
     const LONG target = static_cast<LONG>(reqUser & 3u);
     for (int i = 0; i < kMaxXvSlots; ++i) {
         if (i == skipSlot) continue;
-        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) != 0 &&
-            InterlockedCompareExchange(&g_vslots[i].user, 0, 0) == target) {
+        if (g_vslots[i].active != 0 && g_vslots[i].user == target) {
             return i;
         }
     }
@@ -238,8 +229,8 @@ static bool GetSourcePadState(int v, HidPadState& out) {
         memset(&out, 0, sizeof(out));
         return false;
     }
-    const LONG st = InterlockedCompareExchange(&g_vslots[v].srcType, 0, 0);
-    const u32  sl = static_cast<u32>(InterlockedCompareExchange(&g_vslots[v].srcSlot, 0, 0));
+    const LONG st = g_vslots[v].srcType;
+    const u32  sl = static_cast<u32>(g_vslots[v].srcSlot);
     if (st == static_cast<LONG>(XV_SRC_USB)) return HidUsb_GetGamepadStateSlot(sl, out);
     if (st == static_cast<LONG>(XV_SRC_BT))  return BtHid_GetSlotGamepadState(sl, out);
     if (st == static_cast<LONG>(XV_SRC_BLE)) return BleHogp_GetPadState(out);
@@ -339,10 +330,8 @@ static void FillGamepadFromPad(XINPUT_GAMEPAD& dst, const HidPadState& st, int /
 static bool PadHasInput(const HidPadState& st) {
     if ((st.buttons & static_cast<u16>(~HID_PAD_GUIDE_BIT)) != 0u) return true;
     if (st.leftTrigger > 20u || st.rightTrigger > 20u) return true;
-    if (ApplyDeadzone(st.leftX, kStickDeadzone) != 0 ||
-        ApplyDeadzone(st.leftY, kStickDeadzone) != 0 ||
-        ApplyDeadzone(st.rightX, kStickDeadzone) != 0 ||
-        ApplyDeadzone(st.rightY, kStickDeadzone) != 0) {
+    if (ApplyDeadzone(st.leftX, kStickDeadzone) != 0 || ApplyDeadzone(st.leftY, kStickDeadzone) != 0 ||
+        ApplyDeadzone(st.rightX, kStickDeadzone) != 0 || ApplyDeadzone(st.rightY, kStickDeadzone) != 0) {
         return true;
     }
     return false;
@@ -363,7 +352,7 @@ static LONG Hook_XInputdReadState(DWORD ctx, DWORD* pkt, XINPUT_GAMEPAD* pad, DW
 
     if (virtualCtx) {
         if (pad == NULL) return static_cast<LONG>(0xC000000DL);
-        if (InterlockedCompareExchange(&g_titleBlocked, 0, 0) != 0) {
+        if (g_titleBlocked != 0) {
             return STATUS_DEVICE_NOT_CONNECTED;
         }
         const int v = FindSlotByContext(ctx);
@@ -375,7 +364,7 @@ static LONG Hook_XInputdReadState(DWORD ctx, DWORD* pkt, XINPUT_GAMEPAD* pad, DW
                 FillGamepadFromPad(*pad, st, v);
                 if (pkt) *pkt = static_cast<DWORD>(InterlockedIncrement(&g_vslots[v].packet));
                 if (unk) *unk = 0;
-                if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0) {
+                if (g_ogTitleMode != 0) {
                     InterlockedIncrement(&g_ogServedReads);
                 }
                 result = STATUS_SUCCESS;
@@ -397,28 +386,25 @@ static LONG Hook_XInputdReadState(DWORD ctx, DWORD* pkt, XINPUT_GAMEPAD* pad, DW
     return result;
 }
 
-static DWORD Hook_XamInputSetState(DWORD user, DWORD flags, XINPUT_VIBRATION* vib,
-                                   BYTE amp, BYTE freq, BYTE off) {
+static DWORD Hook_XamInputSetState(DWORD user, DWORD flags, XINPUT_VIBRATION* vib, BYTE amp, BYTE freq, BYTE off) {
     if (vib && !MmIsAddressValid(vib)) return ERROR_DEVICE_NOT_CONNECTED;
 
     int reentSlot = -1;
     const bool entered = EnterGuard(g_reentSetState, reentSlot);
     const bool anyUser = IsAnyUserQuery(user, flags);
     const bool allowPad = FlagsAllowGamepad(flags);
-    const bool ogMode = (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0);
+    const bool ogMode = (g_ogTitleMode != 0);
 
-    if (entered && allowPad && !anyUser && InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
+    if (entered && allowPad && !anyUser && g_titleBlocked == 0) {
         const int v = FindSlotByUser(user);
         if (v >= 0) {
             DWORD r = ERROR_SUCCESS;
             __try {
                 if (vib) {
-                    InterlockedExchange(&g_vslots[v].leftMotor, vib->wLeftMotorSpeed);
-                    InterlockedExchange(&g_vslots[v].rightMotor, vib->wRightMotorSpeed);
-                    InterlockedExchange(&g_vslots[v].rumbleDirty, 1);
+                    g_vslots[v].leftMotor = vib->wLeftMotorSpeed;
+                    g_vslots[v].rightMotor = vib->wRightMotorSpeed;
+                    g_vslots[v].rumbleDirty = 1;
                     if (ogMode) {
-                        InterlockedExchange(&g_ogLastLeft, vib->wLeftMotorSpeed);
-                        InterlockedExchange(&g_ogLastRight, vib->wRightMotorSpeed);
                         InterlockedIncrement(&g_ogSetStateStored);
                     }
                 }
@@ -438,20 +424,16 @@ static DWORD Hook_XamInputSetState(DWORD user, DWORD flags, XINPUT_VIBRATION* vi
             result = ERROR_DEVICE_NOT_CONNECTED;
         }
     }
-    if (entered && allowPad && result != ERROR_SUCCESS &&
-        InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0 &&
-        (anyUser || ogMode)) {
+    if (entered && allowPad && result != ERROR_SUCCESS && g_titleBlocked == 0 && (anyUser || ogMode)) {
         int v = FindSlotByUser(anyUser ? 0xFFu : user);
         if (v < 0 && ogMode) v = FindSlotByUser(0xFFu);
         if (v >= 0) {
             __try {
                 if (vib) {
-                    InterlockedExchange(&g_vslots[v].leftMotor, vib->wLeftMotorSpeed);
-                    InterlockedExchange(&g_vslots[v].rightMotor, vib->wRightMotorSpeed);
-                    InterlockedExchange(&g_vslots[v].rumbleDirty, 1);
+                    g_vslots[v].leftMotor = vib->wLeftMotorSpeed;
+                    g_vslots[v].rightMotor = vib->wRightMotorSpeed;
+                    g_vslots[v].rumbleDirty = 1;
                     if (ogMode) {
-                        InterlockedExchange(&g_ogLastLeft, vib->wLeftMotorSpeed);
-                        InterlockedExchange(&g_ogLastRight, vib->wRightMotorSpeed);
                         InterlockedIncrement(&g_ogSetStateStored);
                     }
                 }
@@ -505,8 +487,7 @@ static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, 
     const bool anyUser = IsAnyUserQuery(user, flags);
     const bool allowPad = FlagsAllowGamepad(flags);
 
-    if (entered && allowPad && !anyUser && capsPtr != NULL &&
-        InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
+    if (entered && allowPad && !anyUser && capsPtr != NULL && g_titleBlocked == 0) {
         const int v = FindSlotByUser(user);
         if (v >= 0) {
             DWORD r = ERROR_SUCCESS;
@@ -528,8 +509,7 @@ static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, 
             result = ERROR_DEVICE_NOT_CONNECTED;
         }
     }
-    if (entered && allowPad && anyUser && result != ERROR_SUCCESS && capsPtr != NULL &&
-        InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
+    if (entered && allowPad && anyUser && result != ERROR_SUCCESS && capsPtr != NULL && g_titleBlocked == 0) {
         if (FindSlotByUser(0xFFu) >= 0) {
             __try {
                 FillVirtualCapsEx(reinterpret_cast<XInputCapsExK*>(capsPtr));
@@ -551,8 +531,7 @@ static DWORD Hook_XamInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABI
     const bool anyUser = IsAnyUserQuery(user, flags);
     const bool allowPad = FlagsAllowGamepad(flags);
 
-    if (entered && allowPad && !anyUser && caps != NULL &&
-        InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
+    if (entered && allowPad && !anyUser && caps != NULL && g_titleBlocked == 0) {
         const int v = FindSlotByUser(user);
         if (v >= 0) {
             DWORD r = ERROR_SUCCESS;
@@ -574,8 +553,7 @@ static DWORD Hook_XamInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABI
             result = ERROR_DEVICE_NOT_CONNECTED;
         }
     }
-    if (entered && allowPad && anyUser && result != ERROR_SUCCESS && caps != NULL &&
-        InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
+    if (entered && allowPad && anyUser && result != ERROR_SUCCESS && caps != NULL && g_titleBlocked == 0) {
         if (FindSlotByUser(0xFFu) >= 0) {
             __try {
                 FillVirtualCapsStd(caps);
@@ -609,7 +587,6 @@ static DWORD FindBindCallback() {
     for (DWORD addr = 0x81680000u; addr < 0x817F0000u; addr += 4u) {
         if (!MmIsAddressValid(reinterpret_cast<PVOID>(addr))) continue;
         if (ValidateBindSignature(addr)) {
-            
             return addr;
         }
     }
@@ -638,9 +615,7 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             result = ERROR_DEVICE_NOT_CONNECTED;
         }
-        if (entered && result != ERROR_SUCCESS &&
-            InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0 &&
-            FlagsAllowGamepad(flags)) {
+        if (entered && result != ERROR_SUCCESS && g_titleBlocked == 0 && FlagsAllowGamepad(flags)) {
             const int v = FindSlotByUser(IsAnyUserQuery(user, flags) ? 0xFFu : user);
             if (v >= 0) result = ERROR_SUCCESS;
         }
@@ -648,7 +623,7 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
         return result;
     }
     if (!MmIsAddressValid(state)) return ERROR_DEVICE_NOT_CONNECTED;
-    if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0) {
+    if (g_ogTitleMode != 0) {
         __try {
             return g_origGetState ? g_origGetState(user, flags, state)
                                   : ERROR_DEVICE_NOT_CONNECTED;
@@ -667,8 +642,7 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
         if (g_origGetState) {
             result = g_origGetState(user, flags, state);
         }
-        if (entered && allowPad &&
-            InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0) {
+        if (entered && allowPad && g_titleBlocked == 0) {
             if (anyUser) {
                 if (result != ERROR_SUCCESS || StateLooksInactive(*state)) {
                     int chosen = -1;
@@ -676,8 +650,8 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
                     memset(&chosenPad, 0, sizeof(chosenPad));
 
                     for (int i = 0; i < kMaxXvSlots; ++i) {
-                        if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) == 0) continue;
-                        if (InterlockedCompareExchange(&g_vslots[i].user, 0, 0) < 0) continue;
+                        if (g_vslots[i].active == 0) continue;
+                        if (g_vslots[i].user < 0) continue;
                         HidPadState tmp;
                         if (GetSourcePadState(i, tmp) && PadHasInput(tmp)) {
                             chosen = i;
@@ -722,11 +696,10 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
             }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        InterlockedExchange(&g_hookFault, 1);
+        g_hookFault = 1;
         result = ERROR_DEVICE_NOT_CONNECTED;
     }
-    if (result == ERROR_SUCCESS &&
-        InterlockedCompareExchange(&g_overlayCapture, 0, 0) != 0) {
+    if (result == ERROR_SUCCESS && g_overlayCapture != 0) {
         __try {
             const WORD btns = state->Gamepad.wButtons;
             const SHORT lx = state->Gamepad.sThumbLX;
@@ -738,11 +711,9 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
             const bool hasOverlayInput =
                 ((btns & kOverlayMask) != 0u) || (lx < -12000) || (lx > 12000);
             const DWORD nowMs = AnyLink_NowMs();
-            const DWORD prevSeen = static_cast<DWORD>(InterlockedCompareExchange(&g_overlaySeenMs, 0, 0));
+            const DWORD prevSeen = static_cast<DWORD>(g_overlaySeenMs);
             if (hasOverlayInput || (nowMs - prevSeen) >= 35u) {
-                InterlockedExchange(&g_overlayButtons, static_cast<LONG>(btns));
-                InterlockedExchange(&g_overlayThumbLX, static_cast<LONG>(lx));
-                InterlockedExchange(&g_overlaySeenMs, static_cast<LONG>(nowMs ? nowMs : 1u));
+                g_overlaySeenMs = static_cast<LONG>(nowMs ? nowMs : 1u);
             }
             state->Gamepad.wButtons = static_cast<WORD>(btns & ~kOverlayMask);
             if (lx < -8000 || lx > 8000) {
@@ -815,17 +786,17 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
     vs.uid = kVirtualUid + static_cast<DWORD>(v);
     vs.ctx = kCtxBase + static_cast<DWORD>(v);
     vs.lastPushedUser = 0xFFu;
-    InterlockedExchange(&vs.srcType, static_cast<LONG>(srcType));
-    InterlockedExchange(&vs.srcSlot, static_cast<LONG>(srcSlot));
-    InterlockedExchange(&vs.packet, 0);
-    InterlockedExchange(&vs.leftMotor, 0);
-    InterlockedExchange(&vs.rightMotor, 0);
-    InterlockedExchange(&vs.rumbleDirty, 1);
-    InterlockedExchange(&vs.guidePending, 0);
-    InterlockedExchange(&vs.prevGuide, 0);
-    InterlockedExchange(&vs.bound, 0);
-    InterlockedExchange(&vs.user, static_cast<LONG>(user));
-    InterlockedExchange(&vs.active, 1);
+    vs.srcType = static_cast<LONG>(srcType);
+    vs.srcSlot = static_cast<LONG>(srcSlot);
+    vs.packet = 0;
+    vs.leftMotor = 0;
+    vs.rightMotor = 0;
+    vs.rumbleDirty = 1;
+    vs.guidePending = 0;
+    vs.prevGuide = 0;
+    vs.bound = 0;
+    vs.user = static_cast<LONG>(user);
+    vs.active = 1;
 
     LONG finalUser = static_cast<LONG>(user);
     bool physOccupied[4];
@@ -842,18 +813,13 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
     if (g_bind) {
         BYTE assigned = 0xFF;
         const int st = Xv_CallXamBind(vs.uid, vs.ctx, 0u, 0u, &assigned);
-        if (assigned < 4u &&
-            !physOccupied[assigned] && FindSlotByUser(assigned, v) < 0) {
-            if (st != 0) {
-                
-            }
+        if (assigned < 4u && !physOccupied[assigned] && FindSlotByUser(assigned, v) < 0) {
             finalUser = static_cast<LONG>(assigned);
-            InterlockedExchange(&vs.bound, 1);
+            vs.bound = 1;
             bindAccepted = true;
         } else {
-            LogInfo("[XV] slot %d bind unusable (st=0x%08X assigned=0x%02X); using XAM hook on P%u.",
-                    v, static_cast<unsigned>(st), static_cast<unsigned>(assigned),
-                    static_cast<unsigned>(user) + 1u);
+            LogInfo("[XV] slot %d bind unusable (st=0x%08X assigned=0x%02X); using XAM hook on P%u.", v, st, assigned,
+                    user + 1u);
             if (assigned < 4u) {
                 BYTE dummy = 0xFF;
                 Xv_CallXamBind(vs.uid, vs.ctx, 0u, 1u, &dummy);
@@ -863,59 +829,53 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
 
     if (!bindAccepted) {
         finalUser = static_cast<LONG>(user);
-        InterlockedExchange(&vs.bound, 0);
+        vs.bound = 0;
         if (!g_origGetState) {
-            InterlockedExchange(&vs.active, 0);
-            InterlockedExchange(&vs.user, -1);
+            vs.active = 0;
+            vs.user = -1;
             return false;
         }
     }
 
-    InterlockedExchange(&vs.user, finalUser);
-    InterlockedExchange(&g_bindFailLogged, 0);
+    vs.user = finalUser;
+    g_bindFailLogged = 0;
     const char* srcName = (srcType == XV_SRC_BT)      ? "BT"
                         : (srcType == XV_SRC_BLE)     ? "BLE"
                         : "USB";
-    LogInfo("[XV] Slot %d (%s #%u) active as P%d (mode %s ctx=0x%08X uid=0x%08X).",
-            v,
-            srcName,
-            static_cast<unsigned>(srcSlot),
-            static_cast<int>(finalUser) + 1,
-            (InterlockedCompareExchange(&vs.bound, 0, 0) != 0) ? "bind+kernel" : "hook XamInputGetState",
-            static_cast<unsigned>(vs.ctx),
-            static_cast<unsigned>(vs.uid));
+    LogInfo("[XV] Slot %d (%s #%u) active as P%d (mode %s ctx=0x%08X uid=0x%08X).", v, srcName, srcSlot, finalUser + 1,
+            (vs.bound != 0) ? "bind+kernel" : "hook XamInputGetState", vs.ctx, vs.uid);
     return true;
 }
 
 static bool ValidateUniversalHook() {
     if (!g_pfnGetState || !g_origGetState) return false;
-    InterlockedExchange(&g_hookFault, 0);
+    g_hookFault = 0;
     XINPUT_STATE probe;
     memset(&probe, 0, sizeof(probe));
     const DWORD r = g_pfnGetState(0, 0, &probe);
-    if (InterlockedCompareExchange(&g_hookFault, 0, 0) != 0) return false;
+    if (g_hookFault != 0) return false;
     return (r == ERROR_SUCCESS || r == ERROR_DEVICE_NOT_CONNECTED);
 }
 
 static void UnbindSlot(int v) {
     if (v < 0 || v >= kMaxXvSlots) return;
     XvSlot& vs = g_vslots[v];
-    if (InterlockedCompareExchange(&vs.active, 0, 0) == 0) return;
+    if (vs.active == 0) return;
 
-    const u8 srcType = static_cast<u8>(InterlockedCompareExchange(&vs.srcType, 0, 0));
-    const u32 srcSlot = static_cast<u32>(InterlockedCompareExchange(&vs.srcSlot, 0, 0));
+    const u8 srcType = static_cast<u8>(vs.srcType);
+    const u32 srcSlot = static_cast<u32>(vs.srcSlot);
     if (srcType == XV_SRC_USB)     HidUsb_SetSlotRumble(srcSlot, 0u, 0u, 0u);
     else if (srcType == XV_SRC_BT) BtHid_SetSlotRumble(srcSlot, 0u, 0u, 0u);
     else if (srcType == XV_SRC_BLE)     BleHogp_SetRumble(0u, 0u);
 
-    InterlockedExchange(&vs.active, 0);
+    vs.active = 0;
     const LONG u = InterlockedExchange(&vs.user, -1);
-    InterlockedExchange(&vs.srcType, XV_SRC_NONE);
-    InterlockedExchange(&vs.srcSlot, 0);
-    InterlockedExchange(&vs.leftMotor, 0);
-    InterlockedExchange(&vs.rightMotor, 0);
-    InterlockedExchange(&vs.rumbleDirty, 0);
-    InterlockedExchange(&vs.prevGuide, 0);
+    vs.srcType = XV_SRC_NONE;
+    vs.srcSlot = 0;
+    vs.leftMotor = 0;
+    vs.rightMotor = 0;
+    vs.rumbleDirty = 0;
+    vs.prevGuide = 0;
     const LONG wasBound = InterlockedExchange(&vs.bound, 0);
     if (g_bind && wasBound != 0 && u >= 0 && BindFunctionStillValid()) {
         BYTE dummy = 0xFF;
@@ -923,7 +883,7 @@ static void UnbindSlot(int v) {
     }
     const DWORD nowMs = AnyLink_NowMs();
     vs.unbindAtMs = (nowMs != 0u) ? nowMs : 1u;
-    LogInfo("[XV] Slot %d released (P%d).", v, static_cast<int>(u) + 1);
+    LogInfo("[XV] Slot %d released (P%d).", v, u + 1);
 }
 
 static void UnbindAllVirtualPads() {
@@ -931,27 +891,24 @@ static void UnbindAllVirtualPads() {
         UnbindSlot(i);
     }
 }
-
 }
 
 bool Xv_Initialize() {
     if (InterlockedCompareExchange(&g_available, 1, 0) != 0) {
-        return InterlockedCompareExchange(&g_available, 0, 0) == 2;
+        return g_available == 2;
     }
 
     __try {
-        if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0) {
-            
-            InterlockedExchange(&g_available, -1);
+        if (g_enabled == 0) {
+            g_available = -1;
             return false;
         }
 
         const WORD build = (IsMemoryAddressValid(XboxKrnlVersion) ? XboxKrnlVersion->Build : 0);
         const bool knownKernel = IsSupportedKernelBuild(build);
         if (!knownKernel) {
-            LogError("[XV] Kernel %u is not verified; virtual controllers are off.",
-                     static_cast<unsigned>(build));
-            InterlockedExchange(&g_available, -1);
+            LogError("[XV] Kernel %u is not verified; virtual controllers are off.", build);
+            g_available = -1;
             return false;
         }
 
@@ -962,11 +919,9 @@ bool Xv_Initialize() {
         void* capsTarget = ResolveModuleExport("xam.xex", 685u);
         void* capsStdTarget = ResolveModuleExport("xam.xex", 400u);
 
-        
-
         if (!g_pfnGetState || !setTarget || !capsTarget) {
             LogInfo("[XV] Input functions not found; virtual controllers are off.");
-            InterlockedExchange(&g_available, -1);
+            g_available = -1;
             return false;
         }
 
@@ -987,10 +942,10 @@ bool Xv_Initialize() {
         g_origGetCapsStd = NULL;
         g_origGetState = NULL;
         g_bind = NULL;
-        InterlockedExchange(&g_bindInvalidLogged, 0);
+        g_bindInvalidLogged = 0;
 
-        const bool safeHooks = (InterlockedCompareExchange(&g_safeHooks, 0, 0) != 0);
-        const bool kernelHooks = (InterlockedCompareExchange(&g_kernelHooks, 0, 0) != 0);
+        const bool safeHooks = (g_safeHooks != 0);
+        const bool kernelHooks = (g_kernelHooks != 0);
         bool bound = false;
 
         if (!kernelHooks) {
@@ -1001,13 +956,11 @@ bool Xv_Initialize() {
             if (bindAddr != 0u) {
                 void* readTarget = ResolveModuleExport("xboxkrnl.exe", 486u);
                 if (readTarget && safeHooks && HasForeignHookAt(readTarget)) {
-                    
                 }
                 if (readTarget) {
                     g_origRead = reinterpret_cast<XInputdReadState_t>(Stub_XInputdReadState);
                     __lwsync();
-                    if (InstallChainedTrampoline(readTarget, reinterpret_cast<void*>(Hook_XInputdReadState),
-                                                 reinterpret_cast<void*>(Stub_XInputdReadState), 32, g_hookRead)) {
+                    if (InstallChainedTrampoline(readTarget, reinterpret_cast<void*>(Hook_XInputdReadState), reinterpret_cast<void*>(Stub_XInputdReadState), 32, g_hookRead)) {
                         g_bind = reinterpret_cast<XamUserBindDeviceCallback_t>(bindAddr);
                         bool kernelOk = false;
                         __try {
@@ -1038,13 +991,11 @@ bool Xv_Initialize() {
 
         bool xamGetStateOk = false;
         if (getStateTarget && safeHooks && HasForeignHookAt(getStateTarget)) {
-            
         }
         if (getStateTarget) {
             g_origGetState = reinterpret_cast<XamInputGetState_t>(Stub_XamInputGetState);
             __lwsync();
-            if (InstallChainedTrampoline(getStateTarget, reinterpret_cast<void*>(Hook_XamInputGetState),
-                                         reinterpret_cast<void*>(Stub_XamInputGetState), 32, g_hookGetState)) {
+            if (InstallChainedTrampoline(getStateTarget, reinterpret_cast<void*>(Hook_XamInputGetState), reinterpret_cast<void*>(Stub_XamInputGetState), 32, g_hookGetState)) {
                 if (ValidateUniversalHook()) {
                     xamGetStateOk = true;
                 } else {
@@ -1060,55 +1011,48 @@ bool Xv_Initialize() {
 
         if (!bound && !xamGetStateOk) {
             LogError("[XV] Neither kernel bind nor XamInputGetState@401 could be installed; disabled.");
-            InterlockedExchange(&g_available, -1);
+            g_available = -1;
             return false;
         }
 
         if (setTarget && safeHooks && HasForeignHookAt(setTarget)) {
-            
         }
         if (setTarget) {
             g_origSetState = reinterpret_cast<XamInputSetState_t>(Stub_XamInputSetState);
             __lwsync();
-            if (!InstallChainedTrampoline(setTarget, reinterpret_cast<void*>(Hook_XamInputSetState),
-                                          reinterpret_cast<void*>(Stub_XamInputSetState), 32, g_hookSetState)) {
+            if (!InstallChainedTrampoline(setTarget, reinterpret_cast<void*>(Hook_XamInputSetState), reinterpret_cast<void*>(Stub_XamInputSetState), 32, g_hookSetState)) {
                 g_origSetState = NULL;
                 __lwsync();
             }
         }
         if (capsTarget && safeHooks && HasForeignHookAt(capsTarget)) {
-            
         }
         if (capsTarget) {
             g_origGetCaps = reinterpret_cast<XamInputGetCapsEx_t>(Stub_XamInputGetCapsEx);
             __lwsync();
-            if (!InstallChainedTrampoline(capsTarget, reinterpret_cast<void*>(Hook_XamInputGetCapabilitiesEx),
-                                          reinterpret_cast<void*>(Stub_XamInputGetCapsEx), 32, g_hookGetCaps)) {
+            if (!InstallChainedTrampoline(capsTarget, reinterpret_cast<void*>(Hook_XamInputGetCapabilitiesEx), reinterpret_cast<void*>(Stub_XamInputGetCapsEx), 32, g_hookGetCaps)) {
                 g_origGetCaps = NULL;
                 __lwsync();
             }
         }
         if (capsStdTarget && safeHooks && HasForeignHookAt(capsStdTarget)) {
-            
         }
         if (capsStdTarget) {
             g_origGetCapsStd = reinterpret_cast<XamInputGetCaps_t>(Stub_XamInputGetCaps);
             __lwsync();
-            if (!InstallChainedTrampoline(capsStdTarget, reinterpret_cast<void*>(Hook_XamInputGetCapabilities),
-                                          reinterpret_cast<void*>(Stub_XamInputGetCaps), 32, g_hookGetCapsStd)) {
+            if (!InstallChainedTrampoline(capsStdTarget, reinterpret_cast<void*>(Hook_XamInputGetCapabilities), reinterpret_cast<void*>(Stub_XamInputGetCaps), 32, g_hookGetCapsStd)) {
                 g_origGetCapsStd = NULL;
                 __lwsync();
             }
         }
 
-        InterlockedExchange(&g_available, 2);
+        g_available = 2;
         LogInfo("[XV] Virtual gamepad ready (bind=%d xam401=%d set402=%d caps400=%d caps685=%d). Kernel %u.",
-                bound ? 1 : 0, xamGetStateOk ? 1 : 0,
-                g_origSetState ? 1 : 0, g_origGetCapsStd ? 1 : 0, g_origGetCaps ? 1 : 0,
-                static_cast<unsigned>(build));
+                bound ? 1 : 0, xamGetStateOk ? 1 : 0, g_origSetState ? 1 : 0, g_origGetCapsStd ? 1 : 0,
+                g_origGetCaps ? 1 : 0, build);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogInfo("[XV] Exception while starting: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+        LogInfo("[XV] Exception while starting: 0x%08X", GetExceptionCode());
         if (g_hookRead.active) RestoreChainedTrampoline(g_hookRead);
         if (g_hookSetState.active) RestoreChainedTrampoline(g_hookSetState);
         if (g_hookGetCaps.active) RestoreChainedTrampoline(g_hookGetCaps);
@@ -1120,7 +1064,7 @@ bool Xv_Initialize() {
         g_origGetCapsStd = NULL;
         g_origGetState = NULL;
         g_bind = NULL;
-        InterlockedExchange(&g_available, -1);
+        g_available = -1;
         return false;
     }
 }
@@ -1140,35 +1084,28 @@ void Xv_Shutdown() {
         g_origGetState = NULL;
         g_bind = NULL;
         g_pfnSendXenon = NULL;
-        InterlockedExchange(&g_available, 0);
+        g_available = 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
 
 void Xv_Tick() {
-    if (InterlockedCompareExchange(&g_available, 0, 0) != 2) return;
-    if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0 ||
-        InterlockedCompareExchange(&g_titleBlocked, 0, 0) != 0) {
+    if (g_available != 2) return;
+    if (g_enabled == 0 || g_titleBlocked != 0) {
         UnbindAllVirtualPads();
         return;
     }
 
-    if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0 &&
-        InterlockedCompareExchange(&g_ogServedReads, 0, 0) > 0 &&
-        InterlockedCompareExchange(&g_ogServedLogged, 1, 0) == 0) {
-        
+    if (g_ogTitleMode != 0 && g_ogServedReads > 0 && InterlockedCompareExchange(&g_ogServedLogged, 1, 0) == 0) {
     }
-    if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0 &&
-        InterlockedCompareExchange(&g_ogSetStateStored, 0, 0) > 0 &&
-        InterlockedCompareExchange(&g_ogSetStateLogged, 1, 0) == 0) {
-        
+    if (g_ogTitleMode != 0 && g_ogSetStateStored > 0 && InterlockedCompareExchange(&g_ogSetStateLogged, 1, 0) == 0) {
     }
 
     for (int v = 0; v < kMaxXvSlots; ++v) {
         XvSlot& vs = g_vslots[v];
-        if (InterlockedCompareExchange(&vs.active, 0, 0) == 0) continue;
-        const LONG st = InterlockedCompareExchange(&vs.srcType, 0, 0);
-        const u32  sl = static_cast<u32>(InterlockedCompareExchange(&vs.srcSlot, 0, 0));
+        if (vs.active == 0) continue;
+        const LONG st = vs.srcType;
+        const u32  sl = static_cast<u32>(vs.srcSlot);
         bool alive = false;
         if (st == static_cast<LONG>(XV_SRC_USB))     alive = HidUsb_IsSlotGamepadReady(sl);
         else if (st == static_cast<LONG>(XV_SRC_BT)) alive = BtHid_IsSlotReadyWithData(sl);
@@ -1183,8 +1120,7 @@ void Xv_Tick() {
         if (!HidUsb_IsSlotGamepadReady(ui)) continue;
         if (FindSlotBySource(XV_SRC_USB, static_cast<u8>(ui)) >= 0) continue;
         for (int v = 0; v < kMaxXvSlots; ++v) {
-            if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) == 0 &&
-                XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
+            if (g_vslots[v].active == 0 && XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
                 BindSlot(v, XV_SRC_USB, static_cast<u8>(ui));
                 break;
             }
@@ -1195,8 +1131,7 @@ void Xv_Tick() {
         if (!BtHid_IsSlotReadyWithData(bi)) continue;
         if (FindSlotBySource(XV_SRC_BT, static_cast<u8>(bi)) >= 0) continue;
         for (int v = 0; v < kMaxXvSlots; ++v) {
-            if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) == 0 &&
-                XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
+            if (g_vslots[v].active == 0 && XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
                 BindSlot(v, XV_SRC_BT, static_cast<u8>(bi));
                 break;
             }
@@ -1205,8 +1140,7 @@ void Xv_Tick() {
 
     if (BleHogp_IsPadReady() && FindSlotBySource(XV_SRC_BLE, 0u) < 0) {
         for (int v = 0; v < kMaxXvSlots; ++v) {
-            if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) == 0 &&
-                XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
+            if (g_vslots[v].active == 0 && XvSlotRebindPolicy::CanReuseSlot(g_vslots[v].unbindAtMs, bindNow)) {
                 BindSlot(v, XV_SRC_BLE, 0u);
                 break;
             }
@@ -1216,20 +1150,20 @@ void Xv_Tick() {
     const DWORD now = AnyLink_NowMs();
     for (int v = 0; v < kMaxXvSlots; ++v) {
         XvSlot& vs = g_vslots[v];
-        if (InterlockedCompareExchange(&vs.active, 0, 0) == 0) continue;
-        const LONG u = InterlockedCompareExchange(&vs.user, 0, 0);
+        if (vs.active == 0) continue;
+        const LONG u = vs.user;
         if (u < 0 || u >= 4) continue;
         const u8 playerIdx = static_cast<u8>(u);
-        const LONG st = InterlockedCompareExchange(&vs.srcType, 0, 0);
-        const u32  sl = static_cast<u32>(InterlockedCompareExchange(&vs.srcSlot, 0, 0));
+        const LONG st = vs.srcType;
+        const u32  sl = static_cast<u32>(vs.srcSlot);
 
         if (InterlockedExchange(&vs.rumbleDirty, 0) != 0 || vs.lastPushedUser != playerIdx) {
             vs.lastPushedUser = playerIdx;
-            u16 left  = static_cast<u16>(InterlockedCompareExchange(&vs.leftMotor, 0, 0) & 0xFFFF);
-            u16 right = static_cast<u16>(InterlockedCompareExchange(&vs.rightMotor, 0, 0) & 0xFFFF);
+            u16 left  = static_cast<u16>(vs.leftMotor & 0xFFFF);
+            u16 right = static_cast<u16>(vs.rightMotor & 0xFFFF);
             const u16 rawLeft  = left;
             const u16 rawRight = right;
-            if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0) {
+            if (g_ogTitleMode != 0) {
                 if (left  > 0u && left  <= 255u) left  = static_cast<u16>(left  * 257u);
                 if (right > 0u && right <= 255u) right = static_cast<u16>(right * 257u);
                 if (left  > 0u) left  = (left  > 21845u) ? 65535u : static_cast<u16>(left  * 3u);
@@ -1241,10 +1175,8 @@ void Xv_Tick() {
             if (st == static_cast<LONG>(XV_SRC_USB))     HidUsb_SetSlotRumble(sl, sLeft, sRight, playerIdx);
             else if (st == static_cast<LONG>(XV_SRC_BT)) BtHid_SetSlotRumble(sl, sLeft, sRight, playerIdx);
             else if (st == static_cast<LONG>(XV_SRC_BLE))     BleHogp_SetRumble(sLeft, sRight);
-            if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0 &&
-                (sLeft != 0u || sRight != 0u) &&
+            if (g_ogTitleMode != 0 && (sLeft != 0u || sRight != 0u) &&
                 InterlockedCompareExchange(&g_ogRumblePushLogged, 1, 0) == 0) {
-                
             }
         }
 
@@ -1266,16 +1198,16 @@ void Xv_Tick() {
 }
 
 void Xv_SetVibrationScale(u8 percent) {
-    InterlockedExchange(&g_vibrationScale, percent);
+    g_vibrationScale = percent;
 }
 
 void Xv_SetEnabled(bool enabled) {
-    InterlockedExchange(&g_enabled, enabled ? 1 : 0);
+    g_enabled = enabled ? 1 : 0;
     if (!enabled) {
         UnbindAllVirtualPads();
         return;
     }
-    const LONG st = InterlockedCompareExchange(&g_available, 0, 0);
+    const LONG st = g_available;
     if (st == 0 || (st == -1 && InterlockedCompareExchange(&g_available, 0, -1) == -1)) {
         Xv_Initialize();
     }
@@ -1284,19 +1216,16 @@ void Xv_SetEnabled(bool enabled) {
 void Xv_SetXbox1ModeEnabled(bool enabled) {
     const LONG previous = InterlockedExchange(&g_ogTitleMode, enabled ? 1 : 0);
     if (previous != (enabled ? 1 : 0)) {
-        InterlockedExchange(&g_ogServedReads, 0);
-        InterlockedExchange(&g_ogServedLogged, 0);
-        InterlockedExchange(&g_ogSetStateStored, 0);
-        InterlockedExchange(&g_ogSetStateLogged, 0);
-        InterlockedExchange(&g_ogRumblePushLogged, 0);
-        InterlockedExchange(&g_ogLastLeft, 0);
-        InterlockedExchange(&g_ogLastRight, 0);
-        
+        g_ogServedReads = 0;
+        g_ogServedLogged = 0;
+        g_ogSetStateStored = 0;
+        g_ogSetStateLogged = 0;
+        g_ogRumblePushLogged = 0;
     }
 }
 
 void Xv_OnTitleChanged() {
-    if (InterlockedCompareExchange(&g_available, 0, 0) == 2) {
+    if (g_available == 2) {
         UnbindAllVirtualPads();
     }
 }
@@ -1304,7 +1233,7 @@ void Xv_OnTitleChanged() {
 u8 Xv_GetPlayerForSource(u8 sourceType, u8 sourceSlot) {
     const int v = FindSlotBySource(sourceType, sourceSlot);
     if (v < 0) return 0xFF;
-    const LONG u = InterlockedCompareExchange(&g_vslots[v].user, 0, 0);
+    const LONG u = g_vslots[v].user;
     return (u >= 0 && u < 4) ? static_cast<u8>(u) : 0xFF;
 }
 

@@ -26,19 +26,11 @@ typedef LONG NTSTATUS;
 
 extern "C" {
     VOID __cdecl XapiThreadStartup(VOID (__cdecl *StartRoutine)(VOID*), VOID* StartContext);
-    DWORD __stdcall ExCreateThread(
-        PHANDLE pHandle,
-        DWORD dwStackSize,
-        LPDWORD lpThreadId,
-        PVOID apiThreadStartup,
-        LPTHREAD_START_ROUTINE lpStartAddress,
-        LPVOID lpParameter,
-        DWORD dwCreationFlagsMod
-    );
+    DWORD __stdcall ExCreateThread(PHANDLE pHandle, DWORD dwStackSize, LPDWORD lpThreadId, PVOID apiThreadStartup,
+                                   LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlagsMod);
 }
 
 namespace {
-
 LONG Hid_OnInterruptComplete(void* trb, LONG status);
 
 static const u32 ORD_USBD_ADD_DEVICE_COMPLETE     = 740u;
@@ -135,7 +127,6 @@ struct HidUsbSlot {
     volatile LONG closeStage;
     volatile LONG closeDone;
     volatile LONG closeBusy;
-    volatile LONG closeQuarantined;
     volatile LONG ctrlPending;
     volatile LONG ctrlStatus;
     volatile LONG outPending;
@@ -261,7 +252,7 @@ static bool ParkDevice(void* dev) {
     if (!dev) return false;
     const LONG key = reinterpret_cast<LONG>(dev);
     for (int i = 0; i < kMaxParkedDevices; ++i) {
-        if (InterlockedCompareExchange(&g_parkedDevices[i], 0, 0) == key) {
+        if (g_parkedDevices[i] == key) {
             return true;
         }
     }
@@ -277,7 +268,7 @@ static bool HasParkedDevice(void* dev) {
     if (!dev) return false;
     const LONG key = reinterpret_cast<LONG>(dev);
     for (int i = 0; i < kMaxParkedDevices; ++i) {
-        if (InterlockedCompareExchange(&g_parkedDevices[i], 0, 0) == key) {
+        if (g_parkedDevices[i] == key) {
             return true;
         }
     }
@@ -305,8 +296,7 @@ static volatile LONG g_audioNoteIdx = 0;
 
 static bool IsDualShockAudioAllowed(u16 vid, u16 pid) {
     return (vid == 0x054Cu &&
-            (pid == 0x05C4u || pid == 0x05C5u || pid == 0x09CCu || pid == 0x0BA0u ||
-             pid == 0x0CE6u || pid == 0x0DF2u));
+            (pid == 0x05C4u || pid == 0x05C5u || pid == 0x09CCu || pid == 0x0BA0u || pid == 0x0CE6u || pid == 0x0DF2u));
 }
 
 static bool IsNotedAudioDevice(u16 vid, u16 pid) {
@@ -321,32 +311,20 @@ static bool IsNotedAudioDevice(u16 vid, u16 pid) {
 
 static volatile LONG g_wantEnabled = 0;
 static volatile LONG g_wantGeneric = 0;
-static volatile LONG g_wantKbm = 0;
 
 static volatile LONG g_initialized = 0;
 static volatile LONG g_enabled = 0;
 static volatile LONG g_genericMode = 0;
-static volatile LONG g_keyboardMouse = 0;
-static volatile LONG g_preserveNativeMouse = 0;
-static volatile LONG g_ds4AudioEnabled = 0;
 static u32 g_ds4TonePhase = 0;
 static AudioCapture* g_audioCapture = NULL;
 static volatile LONG g_workerRunning = 0;
 static volatile LONG g_shuttingDown = 0;
 static volatile LONG g_generation = 0;
 static volatile LONG g_slotLimitPending = 0;
-static volatile LONG g_flydigi2412Seen = 0;
-static volatile LONG g_flydigi2412LastDetachMs = 0;
-static volatile LONG g_flydigi2412LastReports = 0;
-static volatile LONG g_flydigi2412TransitionSeen = 0;
 static volatile LONG g_guideLatched = 0;
 static volatile LONG g_matchSeq = 0;
 static HANDLE g_workerThread = NULL;
 
-static volatile LONG g_matchLogPending = 0;
-static volatile LONG g_lastMatchVid = 0;
-static volatile LONG g_lastMatchPid = 0;
-static volatile LONG g_lastMatchIf = 0;
 static volatile LONG g_addFailPending = 0;
 static volatile LONG g_addFailReason = 0;
 static volatile LONG g_addFailVid = 0;
@@ -376,10 +354,8 @@ static int SlotIndex(const HidUsbSlot* s) {
 static HidUsbSlot* SlotFromTrb(void* trb) {
     const u32 p = reinterpret_cast<u32>(trb);
     for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
-        if (p == reinterpret_cast<u32>(&g_slots[i].intTrb) ||
-            p == reinterpret_cast<u32>(&g_slots[i].outTrb) ||
-            p == reinterpret_cast<u32>(&g_slots[i].ctrlTrb.trb) ||
-            p == reinterpret_cast<u32>(&g_slots[i].closeTrb)) {
+        if (p == reinterpret_cast<u32>(&g_slots[i].intTrb) || p == reinterpret_cast<u32>(&g_slots[i].outTrb) ||
+            p == reinterpret_cast<u32>(&g_slots[i].ctrlTrb.trb) || p == reinterpret_cast<u32>(&g_slots[i].closeTrb)) {
             return &g_slots[i];
         }
     }
@@ -389,7 +365,7 @@ static HidUsbSlot* SlotFromTrb(void* trb) {
 static void SetError(HidUsbSlot& s, const char* msg) {
     _snprintf(s.lastError, sizeof(s.lastError) - 1, "%s", msg);
     s.lastError[sizeof(s.lastError) - 1] = '\0';
-    InterlockedExchange(&s.notifyFailed, 1);
+    s.notifyFailed = 1;
 }
 
 static LONG OnHidCtrlComplete(void* trb, LONG status) {
@@ -398,8 +374,8 @@ static LONG OnHidCtrlComplete(void* trb, LONG status) {
         UsbdDpc_DrainFromDpc();
         return 0;
     }
-    InterlockedExchange(&s->ctrlStatus, status);
-    InterlockedExchange(&s->ctrlPending, 0);
+    s->ctrlStatus = status;
+    s->ctrlPending = 0;
     UsbdDpc_DrainFromDpc();
     return 0;
 }
@@ -410,8 +386,8 @@ static LONG OnHidOutComplete(void* trb, LONG status) {
         UsbdDpc_DrainFromDpc();
         return 0;
     }
-    InterlockedExchange(&s->outStatus, status);
-    InterlockedExchange(&s->outPending, 0);
+    s->outStatus = status;
+    s->outPending = 0;
     UsbdDpc_DrainFromDpc();
     return 0;
 }
@@ -422,7 +398,7 @@ static LONG OnHidCloseComplete(void* trb, LONG /*status*/) {
         UsbdDpc_DrainFromDpc();
         return 0;
     }
-    InterlockedExchange(&s->closeDone, 1);
+    s->closeDone = 1;
     UsbdDpc_DrainFromDpc();
     return 0;
 }
@@ -432,11 +408,11 @@ static bool CtrlTransfer(HidUsbSlot& s, u8 bmReq, u8 req, u16 wValue, u16 wIndex
     if (!s.device || s.ep0 == 0 || !g_api.pQueueAsync) return false;
 
     DWORD spin = 0;
-    while (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0 && spin < 200) {
+    while (s.ctrlPending != 0 && spin < 200) {
         Sleep(5);
         spin += 5;
     }
-    if (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0) return false;
+    if (s.ctrlPending != 0) return false;
 
     void* dmaBuf = buf;
     if ((bmReq & 0x80u) == 0 && buf != NULL && wLen > 0u) {
@@ -460,17 +436,16 @@ static bool CtrlTransfer(HidUsbSlot& s, u8 bmReq, u8 req, u16 wValue, u16 wIndex
     s.ctrlTrb.trb.savedEndpoint = s.ep0;
     s.ctrlTrb.trb.callback      = reinterpret_cast<u32>(OnHidCtrlComplete);
 
-    InterlockedExchange(&s.ctrlStatus, 0);
-    InterlockedExchange(&s.ctrlPending, 1);
+    s.ctrlStatus = 0;
+    s.ctrlPending = 1;
     UsbdDpc_QueueAsync(s.device, &s.ctrlTrb);
 
     DWORD elapsed = 0;
-    while (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0 && elapsed < timeoutMs) {
-        if (InterlockedCompareExchange(&s.removing, 0, 0) != 0 ||
-            InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
+    while (s.ctrlPending != 0 && elapsed < timeoutMs) {
+        if (s.removing != 0 || g_shuttingDown != 0) {
             if (g_api.pCancelAsync) {
                 UsbdDpc_CancelAsync(&s.ctrlTrb.trb);
-                for (int w = 0; w < 20 && InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0; ++w) {
+                for (int w = 0; w < 20 && s.ctrlPending != 0; ++w) {
                     Sleep(5);
                 }
             }
@@ -479,23 +454,23 @@ static bool CtrlTransfer(HidUsbSlot& s, u8 bmReq, u8 req, u16 wValue, u16 wIndex
         Sleep(5);
         elapsed += 5;
     }
-    if (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0) {
+    if (s.ctrlPending != 0) {
         if (g_api.pCancelAsync) {
             UsbdDpc_CancelAsync(&s.ctrlTrb.trb);
-            for (int w = 0; w < 20 && InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0; ++w) {
+            for (int w = 0; w < 20 && s.ctrlPending != 0; ++w) {
                 Sleep(5);
             }
         }
         return false;
     }
-    return InterlockedCompareExchange(&s.ctrlStatus, 0, 0) == 0;
+    return s.ctrlStatus == 0;
 }
 
 static bool SendInterruptOut(HidUsbSlot& s, const u8* payload, u16 len, DWORD timeoutMs) {
     if (!s.device || s.epOut == 0 || !g_api.pQueueAsync || !payload || len == 0 || len > sizeof(s.outBuf)) {
         return false;
     }
-    if (InterlockedCompareExchange(&s.outPending, 0, 0) != 0) return false;
+    if (s.outPending != 0) return false;
 
     memcpy(s.outBuf, payload, len);
     memset(&s.outTrb, 0, sizeof(s.outTrb));
@@ -506,17 +481,16 @@ static bool SendInterruptOut(HidUsbSlot& s, const u8* payload, u16 len, DWORD ti
     s.outTrb.flags         = 1;
     s.outTrb.callback      = reinterpret_cast<u32>(OnHidOutComplete);
 
-    InterlockedExchange(&s.outStatus, 0);
-    InterlockedExchange(&s.outPending, 1);
+    s.outStatus = 0;
+    s.outPending = 1;
     UsbdDpc_QueueAsync(s.device, &s.outTrb);
 
     DWORD elapsed = 0;
-    while (InterlockedCompareExchange(&s.outPending, 0, 0) != 0 && elapsed < timeoutMs) {
-        if (InterlockedCompareExchange(&s.removing, 0, 0) != 0 ||
-            InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
+    while (s.outPending != 0 && elapsed < timeoutMs) {
+        if (s.removing != 0 || g_shuttingDown != 0) {
             if (g_api.pCancelAsync) {
                 UsbdDpc_CancelAsync(&s.outTrb);
-                for (int w = 0; w < 20 && InterlockedCompareExchange(&s.outPending, 0, 0) != 0; ++w) {
+                for (int w = 0; w < 20 && s.outPending != 0; ++w) {
                     Sleep(5);
                 }
             }
@@ -525,24 +499,24 @@ static bool SendInterruptOut(HidUsbSlot& s, const u8* payload, u16 len, DWORD ti
         Sleep(5);
         elapsed += 5;
     }
-    if (InterlockedCompareExchange(&s.outPending, 0, 0) != 0) {
+    if (s.outPending != 0) {
         if (g_api.pCancelAsync) {
             UsbdDpc_CancelAsync(&s.outTrb);
-            for (int w = 0; w < 20 && InterlockedCompareExchange(&s.outPending, 0, 0) != 0; ++w) {
+            for (int w = 0; w < 20 && s.outPending != 0; ++w) {
                 Sleep(5);
             }
         }
         return false;
     }
-    return InterlockedCompareExchange(&s.outStatus, 0, 0) == 0;
+    return s.outStatus == 0;
 }
 
 static void SubmitInterruptIn(HidUsbSlot& s, bool fromDpc) {
     bool inFlightInc = false;
     __try {
         if (!s.device || s.epIn == 0 || !g_api.pQueueAsync) return;
-        if (InterlockedCompareExchange(&s.removing, 0, 0) != 0) return;
-        if (InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) return;
+        if (s.removing != 0) return;
+        if (g_shuttingDown != 0) return;
         if (InterlockedCompareExchange(&s.armed, 1, 0) != 0) return;
 
         memset(s.rx, 0, s.maxPkt);
@@ -552,7 +526,7 @@ static void SubmitInterruptIn(HidUsbSlot& s, bool fromDpc) {
         s.intTrb.length        = s.maxPkt;
         s.intTrb.flags         = 1;
         s.intTrb.callback      = reinterpret_cast<u32>(Hid_OnInterruptComplete);
-        InterlockedExchange(&s.lastSubmitMs, static_cast<LONG>(AnyLink_NowMs()));
+        s.lastSubmitMs = static_cast<LONG>(AnyLink_NowMs());
         InterlockedIncrement(&s.inFlight);
         inFlightInc = true;
         if (fromDpc) {
@@ -564,7 +538,7 @@ static void SubmitInterruptIn(HidUsbSlot& s, bool fromDpc) {
         if (inFlightInc) {
             InterlockedDecrement(&s.inFlight);
         }
-        InterlockedExchange(&s.armed, 0);
+        s.armed = 0;
     }
 }
 
@@ -573,42 +547,39 @@ LONG Hid_OnInterruptComplete(void* trb, LONG status) {
     if (!s) return 0;
 
     InterlockedIncrement(&s->cbDepth);
-    InterlockedExchange(&s->armed, 0);
+    s->armed = 0;
     InterlockedDecrement(&s->inFlight);
     __try {
-        if (s->device == NULL ||
-            InterlockedCompareExchange(&s->removing, 0, 0) != 0 ||
-            InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
+        if (s->device == NULL || s->removing != 0 || g_shuttingDown != 0) {
             InterlockedDecrement(&s->cbDepth);
             return 0;
         }
         if (status == 0) {
-            InterlockedExchange(&s->errors, 0);
+            s->errors = 0;
             u32 len = s->intTrb.length;
             if (len > s->maxPkt) len = s->maxPkt;
             if (len > 0) {
-                const LONG head = InterlockedCompareExchange(&s->ringHead, 0, 0);
-                const LONG tail = InterlockedCompareExchange(&s->ringTail, 0, 0);
+                const LONG head = s->ringHead;
+                const LONG tail = s->ringTail;
                 if (head - tail < kRingReports) {
                     HidReport& slot = s->ring[head & (kRingReports - 1)];
                     slot.len = static_cast<u16>(len);
                     memcpy(slot.data, s->rx, len);
-                    InterlockedExchange(&s->ringHead, head + 1);
+                    s->ringHead = head + 1;
                 } else {
                     InterlockedIncrement(&s->dropped);
                 }
             }
-            InterlockedExchange(&s->lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
+            s->lastReportMs = static_cast<LONG>(AnyLink_NowMs());
         } else if (status != static_cast<LONG>(0xC0000120L)) {
             InterlockedIncrement(&s->dropped);
             const LONG errs = InterlockedIncrement(&s->errors);
             if (errs == 16) {
-                InterlockedExchange(&s->lastErrorStatus, status);
-                InterlockedExchange(&s->pendingErrorLog, 1);
+                s->lastErrorStatus = status;
+                s->pendingErrorLog = 1;
             }
         }
-        if (InterlockedCompareExchange(&s->ready, 0, 0) != 0 &&
-            InterlockedCompareExchange(&s->errors, 0, 0) < 32) {
+        if (s->ready != 0 && s->errors < 32) {
             SubmitInterruptIn(*s, true);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -677,8 +648,7 @@ static void BuildDefaultName(HidUsbSlot& s) {
     if (s.info.model != HID_MODEL_GENERIC && s.info.model != HID_MODEL_UNKNOWN) {
         _snprintf(s.name, sizeof(s.name) - 1, "%s %s (%s)", brand, model, kind);
     } else {
-        _snprintf(s.name, sizeof(s.name) - 1, "%s %s %04X:%04X", brand, kind,
-                  static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
+        _snprintf(s.name, sizeof(s.name) - 1, "%s %s %04X:%04X", brand, kind, s.vid, s.pid);
     }
     s.name[sizeof(s.name) - 1] = '\0';
 }
@@ -757,7 +727,6 @@ static bool SteamDisableLizard(HidUsbSlot& s) {
     s.ctrlData[5] = 0x08u; s.ctrlData[6] = 0x00u; s.ctrlData[7] = 0x00u;
     const bool ok2 = CtrlTransfer(s, 0x21u, 0x09u, 0x0300u, s.ifNum, 64u, s.ctrlData, 300);
 
-    
     return ok1 || ok2;
 }
 
@@ -817,8 +786,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
         s.info.vid = s.vid;
         s.info.pid = s.pid;
         parsed = true;
-        LogInfo("[HID-USB] slot %d: original Xbox controller (%04X:%04X).",
-                SlotIndex(&s), static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
+        LogInfo("[HID-USB] slot %d: original Xbox controller (%04X:%04X).", SlotIndex(&s), s.vid, s.pid);
     } else if (s.isGip != 0u) {
         HidProfile prof;
         Hid_LookupProfile(s.vid, s.pid, prof);
@@ -857,8 +825,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
         if (reqLen < 2u || reqLen > static_cast<u16>(sizeof(s.repDesc))) {
             reqLen = static_cast<u16>(sizeof(s.repDesc));
         }
-        const bool gotDesc = CtrlTransfer(s, 0x81u, 0x06u, 0x2200u, s.ifNum,
-                                          reqLen, s.repDesc, 1200);
+        const bool gotDesc = CtrlTransfer(s, 0x81u, 0x06u, 0x2200u, s.ifNum, reqLen, s.repDesc, 1200);
         s.info.vid = s.vid;
         s.info.pid = s.pid;
         if (gotDesc) {
@@ -869,8 +836,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
             parsed = Hid_ParseReportDescriptor(s.repDesc, descLen, s.info);
         }
         const bool steamIf = (s.vid == 0x28DEu) &&
-            ((s.pid == 0x1102u && s.ifNum == 2u) ||
-             (s.pid == 0x1142u && s.ifNum >= 1u && s.ifNum <= 4u));
+            ((s.pid == 0x1102u && s.ifNum == 2u) || (s.pid == 0x1142u && s.ifNum >= 1u && s.ifNum <= 4u));
         if (steamIf) {
             memset(&s.info, 0, sizeof(s.info));
             s.info.kind = HID_KIND_GAMEPAD;
@@ -888,10 +854,8 @@ static bool RunInitSequence(HidUsbSlot& s) {
             s.steamLizardDone = 0u;
             s.steamCfgMs = 0u;
             parsed = true;
-            LogInfo("[HID-USB] slot %d: Steam Controller %s (%04X:%04X if=%u).",
-                    SlotIndex(&s), (s.pid == 0x1102u) ? "USB" : "dongle wireless",
-                    static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid),
-                    static_cast<unsigned>(s.ifNum));
+            LogInfo("[HID-USB] slot %d: Steam Controller %s (%04X:%04X if=%u).", SlotIndex(&s),
+                    (s.pid == 0x1102u) ? "USB" : "dongle wireless", s.vid, s.pid, s.ifNum);
         }
         if (Hid_IsXbox360HidPad(s.vid, s.pid) &&
             (!parsed || s.info.kind != HID_KIND_GAMEPAD || s.info.fieldCount == 0u)) {
@@ -905,13 +869,10 @@ static bool RunInitSequence(HidUsbSlot& s) {
             s.info.vid = s.vid;
             s.info.pid = s.pid;
             parsed = true;
-            LogInfo("[HID-USB] slot %d: 360 controller over HID (%04X:%04X).",
-                    SlotIndex(&s), static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
+            LogInfo("[HID-USB] slot %d: 360 controller over HID (%04X:%04X).", SlotIndex(&s), s.vid, s.pid);
         }
         const bool flydigiVendorIf =
-            ((s.ifNum == 2u) &&
-             ((s.vid == 0x04B4u && s.pid == 0x2412u) ||
-              (s.vid == 0x045Eu && s.pid == 0x028Eu))) ||
+            ((s.ifNum == 2u) && ((s.vid == 0x04B4u && s.pid == 0x2412u) || (s.vid == 0x045Eu && s.pid == 0x028Eu))) ||
             (s.vid == 0x37D7u && (s.ifNum == 1u || s.ifNum == 2u));
         if (flydigiVendorIf) {
             memset(&s.info, 0, sizeof(s.info));
@@ -924,29 +885,24 @@ static bool RunInitSequence(HidUsbSlot& s) {
             s.info.vid = s.vid;
             s.info.pid = s.pid;
             parsed = true;
-            LogInfo("[HID-USB] slot %d: Flydigi vendor if=%u (%04X:%04X), layout V1/V2.",
-                    SlotIndex(&s), static_cast<unsigned>(s.ifNum),
-                    static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
+            LogInfo("[HID-USB] slot %d: Flydigi vendor if=%u (%04X:%04X), layout V1/V2.", SlotIndex(&s), s.ifNum, s.vid,
+                    s.pid);
         }
         if (s.subClass == 0x01u && (s.protocol == 0x01u || s.protocol == 0x02u) &&
-            (!parsed || s.reportDescLen > static_cast<u16>(sizeof(s.repDesc)) ||
-             (s.protocol == 0x01u && s.info.kind != HID_KIND_KEYBOARD && s.info.kind != HID_KIND_MULTI) ||
-             (s.protocol == 0x02u && s.info.kind != HID_KIND_MOUSE && s.info.kind != HID_KIND_MULTI))) {
+            (!parsed || s.reportDescLen > static_cast<u16>(sizeof(s.repDesc)) || (s.protocol == 0x01u && s.info.kind != HID_KIND_KEYBOARD && s.info.kind != HID_KIND_MULTI) || (s.protocol == 0x02u && s.info.kind != HID_KIND_MOUSE && s.info.kind != HID_KIND_MULTI))) {
             CtrlTransfer(s, 0x21u, 0x0Bu, 0x0000u, s.ifNum, 0, NULL, 600);
             memset(&s.info, 0, sizeof(s.info));
             s.info.kind = (s.protocol == 0x01u) ? HID_KIND_KEYBOARD : HID_KIND_MOUSE;
             s.info.vid  = s.vid;
             s.info.pid  = s.pid;
             parsed = true;
-            LogInfo("[HID-USB] slot %d: boot protocol (%s).",
-                    SlotIndex(&s), Hid_KindName(s.info.kind));
+            LogInfo("[HID-USB] slot %d: boot protocol (%s).", SlotIndex(&s), Hid_KindName(s.info.kind));
         }
         if (!parsed) {
             HidProfile prof;
             Hid_LookupProfile(s.vid, s.pid, prof);
-            if (prof.family == HID_FAMILY_PS3 || prof.family == HID_FAMILY_PS4 ||
-                prof.family == HID_FAMILY_PS5 || prof.family == HID_FAMILY_SWITCH_PRO ||
-                prof.family == HID_FAMILY_GAMECUBE) {
+            if (prof.family == HID_FAMILY_PS3 || prof.family == HID_FAMILY_PS4 || prof.family == HID_FAMILY_PS5 ||
+                prof.family == HID_FAMILY_SWITCH_PRO || prof.family == HID_FAMILY_GAMECUBE) {
                 memset(&s.info, 0, sizeof(s.info));
                 s.info.kind = HID_KIND_GAMEPAD;
                 s.info.hasReportIds = 1;
@@ -957,11 +913,9 @@ static bool RunInitSequence(HidUsbSlot& s) {
                 s.info.vid = s.vid;
                 s.info.pid = s.pid;
                 parsed = true;
-                LogInfo("[HID-USB] slot %d: built-in profile %s (%04X:%04X), no descriptor.",
-                        SlotIndex(&s), Hid_FamilyName(prof.family),
-                        static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
+                LogInfo("[HID-USB] slot %d: built-in profile %s (%04X:%04X), no descriptor.", SlotIndex(&s),
+                        Hid_FamilyName(prof.family), s.vid, s.pid);
             } else if (gotDesc && s.info.fieldCount == 0 && s.info.kind == HID_KIND_OTHER) {
-                
                 return false;
             }
         }
@@ -974,8 +928,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
     }
 
     u32 openedEpIn = 0u;
-    const NTSTATUS st = static_cast<NTSTATUS>(UsbdDpc_OpenEndpoint(
-        s.device, kEpTypeInterrupt, s.epAddr, s.maxPkt, s.interval, &openedEpIn));
+    const NTSTATUS st = static_cast<NTSTATUS>(UsbdDpc_OpenEndpoint(s.device, kEpTypeInterrupt, s.epAddr, s.maxPkt, s.interval, &openedEpIn));
     if (!NT_SUCCESS(st) || openedEpIn == 0u) {
         SetError(s, "OpenEndpoint failed");
         return false;
@@ -986,8 +939,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
 
     if (s.epOutAddr != 0u) {
         u32 openedEpOut = 0u;
-        const NTSTATUS stOut = static_cast<NTSTATUS>(UsbdDpc_OpenEndpoint(
-            s.device, kEpTypeInterrupt, s.epOutAddr, s.epOutMaxPkt, s.epOutInterval, &openedEpOut));
+        const NTSTATUS stOut = static_cast<NTSTATUS>(UsbdDpc_OpenEndpoint(s.device, kEpTypeInterrupt, s.epOutAddr, s.epOutMaxPkt, s.epOutInterval, &openedEpOut));
         if (NT_SUCCESS(stOut) && openedEpOut != 0u) {
             s.outTrb.endpoint = openedEpOut;
             s.epOut = openedEpOut;
@@ -1027,7 +979,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
             memcpy(s.ctrlData, kDs3Handshake, sizeof(kDs3Handshake));
             ok = CtrlTransfer(s, 0x21u, 0x09u, 0x03F4u, 0u, 4u, s.ctrlData, 900);
         }
-        
+
         {
             u8 localBd[6];
             if (BtDriver_GetLocalBdAddr(localBd)) {
@@ -1044,11 +996,9 @@ static bool RunInitSequence(HidUsbSlot& s) {
                 if (!pairOk && s.ifNum != 0u) {
                     pairOk = CtrlTransfer(s, 0x21u, 0x09u, 0x03F5u, 0u, 8u, pair, 900);
                 }
-                LogInfo("[HID-USB] slot %d: sixpair master BD_ADDR %s -> %02X:%02X:%02X:%02X:%02X:%02X.",
-                        SlotIndex(&s), pairOk ? "OK" : "no answer",
-                        static_cast<unsigned>(localBd[5]), static_cast<unsigned>(localBd[4]),
-                        static_cast<unsigned>(localBd[3]), static_cast<unsigned>(localBd[2]),
-                        static_cast<unsigned>(localBd[1]), static_cast<unsigned>(localBd[0]));
+                LogInfo("[HID-USB] slot %d: sixpair master BD_ADDR %s -> %02X:%02X:%02X:%02X:%02X:%02X.", SlotIndex(&s),
+                        pairOk ? "OK" : "no answer", localBd[5], localBd[4], localBd[3], localBd[2], localBd[1],
+                        localBd[0]);
             } else {
                 LogInfo("[HID-USB] slot %d: DS3 not paired to the dongle, its address is not known yet.",
                         SlotIndex(&s));
@@ -1058,14 +1008,11 @@ static bool RunInitSequence(HidUsbSlot& s) {
         memset(s.ctrlData, 0, 64u);
         s.ps5FwVersion = 0u;
         s.ps5UseVibV2 = 1u;
-        if (CtrlTransfer(s, 0xA1u, 0x01u, 0x0320u, s.ifNum, 64u, s.ctrlData, 600) &&
-            s.ctrlData[0] == 0x20u) {
+        if (CtrlTransfer(s, 0xA1u, 0x01u, 0x0320u, s.ifNum, 64u, s.ctrlData, 600) && s.ctrlData[0] == 0x20u) {
             s.ps5FwVersion = ReadLe16(&s.ctrlData[44]);
             s.ps5UseVibV2 = (s.pid == 0x0DF2u || s.ps5FwVersion >= 0x0224u) ? 1u : 0u;
         }
-        LogInfo("[HID-USB] slot %d: DualSense USB fw=0x%04X vibV2=%u.",
-                SlotIndex(&s), static_cast<unsigned>(s.ps5FwVersion),
-                static_cast<unsigned>(s.ps5UseVibV2));
+        LogInfo("[HID-USB] slot %d: DualSense USB fw=0x%04X vibV2=%u.", SlotIndex(&s), s.ps5FwVersion, s.ps5UseVibV2);
     } else if (s.info.family == HID_FAMILY_GAMECUBE) {
         static const u8 kGcInit[1] = { 0x13u };
         if (s.epOut != 0u) {
@@ -1083,32 +1030,32 @@ static bool RunInitSequence(HidUsbSlot& s) {
         s.pad.valid = SwitchProHandshakePolicy::ShouldStartPadValid(s.info.family) ? 1u : 0u;
     }
 
-    InterlockedExchange(&s.ringHead, 0);
-    InterlockedExchange(&s.ringTail, 0);
-    InterlockedExchange(&s.reports, 0);
-    InterlockedExchange(&s.dropped, 0);
-    InterlockedExchange(&s.errors, 0);
-    InterlockedExchange(&s.lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
-    InterlockedExchange(&s.lastSubmitMs, 0);
-    InterlockedExchange(&s.ready, 1);
+    s.ringHead = 0;
+    s.ringTail = 0;
+    s.reports = 0;
+    s.dropped = 0;
+    s.errors = 0;
+    s.lastReportMs = static_cast<LONG>(AnyLink_NowMs());
+    s.lastSubmitMs = 0;
+    s.ready = 1;
     InterlockedIncrement(&g_generation);
     BuildDefaultName(s);
     SubmitInterruptIn(s, false);
-    InterlockedExchange(&s.notifyConnected, 1);
+    s.notifyConnected = 1;
     return true;
 }
 
 static void ReleaseSlotOnFailure(HidUsbSlot& s) {
-    InterlockedExchange(&s.ready, 0);
-    InterlockedExchange(&s.cancelSent, 0);
-    InterlockedExchange(&s.outCancelSent, 0);
-    InterlockedExchange(&s.ctrlCancelSent, 0);
+    s.ready = 0;
+    s.cancelSent = 0;
+    s.outCancelSent = 0;
+    s.ctrlCancelSent = 0;
     const DWORD now = AnyLink_NowMs();
     s.closeStartMs = now ? now : 1u;
     s.closeStepStartMs = s.closeStartMs;
-    InterlockedExchange(&s.closeStage, 0);
-    InterlockedExchange(&s.closeDone, 0);
-    InterlockedExchange(&s.removing, 1);
+    s.closeStage = 0;
+    s.closeDone = 0;
+    s.removing = 1;
 }
 
 struct CloseLockGuard {
@@ -1119,32 +1066,26 @@ struct CloseLockGuard {
 
 static void QuarantineSlotOnStuckClose(HidUsbSlot& s, const char* why) {
     LogError("[HID-USB] slot %d still busy while closing (%s; in=%ld cb=%ld out=%ld ctrl=%ld ep=%08X/%08X/%08X).",
-             SlotIndex(&s), why ? why : "timeout",
-             static_cast<long>(InterlockedCompareExchange(&s.inFlight, 0, 0)),
-             static_cast<long>(InterlockedCompareExchange(&s.cbDepth, 0, 0)),
-             static_cast<long>(InterlockedCompareExchange(&s.outPending, 0, 0)),
-             static_cast<long>(InterlockedCompareExchange(&s.ctrlPending, 0, 0)),
-             static_cast<unsigned>(s.epIn), static_cast<unsigned>(s.epOut),
-             static_cast<unsigned>(s.ep0));
-    InterlockedExchange(&s.closeQuarantined, 1);
-    InterlockedExchange(&s.removeCompleted, 1);
-    InterlockedExchange(&s.attached, 0);
-    InterlockedExchange(&s.ready, 0);
-    InterlockedExchange(&s.removing, 0);
+             SlotIndex(&s), why ? why : "timeout", s.inFlight, s.cbDepth, s.outPending, s.ctrlPending, s.epIn, s.epOut,
+             s.ep0);
+    s.removeCompleted = 1;
+    s.attached = 0;
+    s.ready = 0;
+    s.removing = 0;
     InterlockedIncrement(&g_generation);
 }
 
 static void AdvanceClose(HidUsbSlot& s) {
-    if (InterlockedCompareExchange(&s.removing, 0, 0) == 0) return;
-    if (InterlockedCompareExchange(&s.removeCompleted, 0, 0) != 0) return;
+    if (s.removing == 0) return;
+    if (s.removeCompleted != 0) return;
 
     const DWORD now = AnyLink_NowMs();
     const DWORD totalElapsed = (s.closeStartMs != 0u) ? (now - s.closeStartMs) : 0u;
     const bool anyTransferBusy =
-        (InterlockedCompareExchange(&s.inFlight, 0, 0) != 0) ||
-        (InterlockedCompareExchange(&s.cbDepth, 0, 0) != 0) ||
-        (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0) ||
-        (InterlockedCompareExchange(&s.outPending, 0, 0) != 0);
+        (s.inFlight != 0) ||
+        (s.cbDepth != 0) ||
+        (s.ctrlPending != 0) ||
+        (s.outPending != 0);
 
     const int xferDecision = HidClosePolicy::EvaluateTransferWait(anyTransferBusy, totalElapsed, 2500u);
     if (xferDecision == HID_CLOSE_WAIT) return;
@@ -1157,9 +1098,9 @@ static void AdvanceClose(HidUsbSlot& s) {
     CloseLockGuard closeGuard(&s.closeBusy);
 
     const DWORD stepElapsed = (s.closeStepStartMs != 0u) ? (now - s.closeStepStartMs) : 0u;
-    const LONG stage = InterlockedCompareExchange(&s.closeStage, 0, 0);
+    const LONG stage = s.closeStage;
     if (stage == 0) {
-        InterlockedExchange(&s.closeDone, 0);
+        s.closeDone = 0;
         s.closeStepStartMs = now ? now : 1u;
         if (s.epIn != 0 && g_api.pCloseEndpoint) {
             memset(&s.closeTrb, 0, sizeof(s.closeTrb));
@@ -1169,19 +1110,18 @@ static void AdvanceClose(HidUsbSlot& s) {
             s.closeTrb.callback      = reinterpret_cast<u32>(OnHidCloseComplete);
             UsbdDpc_CloseEndpoint(s.device, &s.closeTrb, false);
         } else {
-            InterlockedExchange(&s.closeDone, 1);
+            s.closeDone = 1;
         }
-        InterlockedExchange(&s.closeStage, 1);
+        s.closeStage = 1;
     } else if (stage == 1) {
-        const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(
-            InterlockedCompareExchange(&s.closeDone, 0, 0) != 0, stepElapsed, 1500u);
+        const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(s.closeDone != 0, stepElapsed, 1500u);
         if (epDec == HID_CLOSE_WAIT) return;
         if (epDec == HID_CLOSE_QUARANTINE) {
             QuarantineSlotOnStuckClose(s, "cierre epIn");
             return;
         }
         s.epIn = 0;
-        InterlockedExchange(&s.closeDone, 0);
+        s.closeDone = 0;
         s.closeStepStartMs = now ? now : 1u;
         if (s.epOut != 0 && g_api.pCloseEndpoint) {
             memset(&s.closeTrb, 0, sizeof(s.closeTrb));
@@ -1191,19 +1131,18 @@ static void AdvanceClose(HidUsbSlot& s) {
             s.closeTrb.callback      = reinterpret_cast<u32>(OnHidCloseComplete);
             UsbdDpc_CloseEndpoint(s.device, &s.closeTrb, false);
         } else {
-            InterlockedExchange(&s.closeDone, 1);
+            s.closeDone = 1;
         }
-        InterlockedExchange(&s.closeStage, 2);
+        s.closeStage = 2;
     } else if (stage == 2) {
-        const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(
-            InterlockedCompareExchange(&s.closeDone, 0, 0) != 0, stepElapsed, 1500u);
+        const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(s.closeDone != 0, stepElapsed, 1500u);
         if (epDec == HID_CLOSE_WAIT) return;
         if (epDec == HID_CLOSE_QUARANTINE) {
             QuarantineSlotOnStuckClose(s, "cierre epOut");
             return;
         }
         s.epOut = 0;
-        InterlockedExchange(&s.closeDone, 0);
+        s.closeDone = 0;
         s.closeStepStartMs = now ? now : 1u;
         if (s.ep0 != 0 && g_api.pCloseDefault) {
             memset(&s.closeTrb, 0, sizeof(s.closeTrb));
@@ -1213,12 +1152,11 @@ static void AdvanceClose(HidUsbSlot& s) {
             s.closeTrb.callback      = reinterpret_cast<u32>(OnHidCloseComplete);
             UsbdDpc_CloseEndpoint(s.device, &s.closeTrb, true);
         } else {
-            InterlockedExchange(&s.closeDone, 1);
+            s.closeDone = 1;
         }
-        InterlockedExchange(&s.closeStage, 3);
+        s.closeStage = 3;
     } else if (stage == 3) {
-        const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(
-            InterlockedCompareExchange(&s.closeDone, 0, 0) != 0, stepElapsed, 1500u);
+        const int epDec = HidClosePolicy::EvaluateEndpointCloseWait(s.closeDone != 0, stepElapsed, 1500u);
         if (epDec == HID_CLOSE_WAIT) return;
         if (epDec == HID_CLOSE_QUARANTINE) {
             QuarantineSlotOnStuckClose(s, "cierre ep0");
@@ -1228,51 +1166,51 @@ static void AdvanceClose(HidUsbSlot& s) {
         s.ep0 = 0;
         s.epIn = 0;
         s.epOut = 0;
-        const bool usbdRemoved = (InterlockedCompareExchange(&s.removeRequestedByUsbd, 0, 0) != 0);
+        const bool usbdRemoved = (s.removeRequestedByUsbd != 0);
         if (HidClosePolicy::CanCompleteUsbdRemove(true, true, usbdRemoved)) {
             s.device = NULL;
             if (dev && g_api.pRemoveComplete) {
                 UsbdDpc_RemoveComplete(dev);
             }
-            InterlockedExchange(&s.inFlight, 0);
-            InterlockedExchange(&s.cancelSent, 0);
-            InterlockedExchange(&s.outCancelSent, 0);
-            InterlockedExchange(&s.ctrlCancelSent, 0);
-            InterlockedExchange(&s.removeCompleted, 1);
-            InterlockedExchange(&s.attached, 0);
-            InterlockedExchange(&s.ready, 0);
-            InterlockedExchange(&s.removing, 0);
-            InterlockedExchange(&s.closeStage, 0);
-            InterlockedExchange(&s.removeRequestedByUsbd, 0);
-            InterlockedExchange(&s.used, 0);
+            s.inFlight = 0;
+            s.cancelSent = 0;
+            s.outCancelSent = 0;
+            s.ctrlCancelSent = 0;
+            s.removeCompleted = 1;
+            s.attached = 0;
+            s.ready = 0;
+            s.removing = 0;
+            s.closeStage = 0;
+            s.removeRequestedByUsbd = 0;
+            s.used = 0;
             InterlockedIncrement(&g_generation);
         } else {
             const bool parked = (dev != NULL) && ParkDevice(dev);
             if (parked) {
                 s.device = NULL;
-                if (InterlockedCompareExchange(&s.removeRequestedByUsbd, 0, 0) != 0) {
+                if (s.removeRequestedByUsbd != 0) {
                     if (TakeParkedDevice(dev) && g_api.pRemoveComplete) {
                         UsbdDpc_RemoveComplete(dev);
                     }
                 }
-                InterlockedExchange(&s.inFlight, 0);
-                InterlockedExchange(&s.cancelSent, 0);
-                InterlockedExchange(&s.removeCompleted, 0);
-                InterlockedExchange(&s.attached, 0);
-                InterlockedExchange(&s.ready, 0);
-                InterlockedExchange(&s.removing, 0);
-                InterlockedExchange(&s.closeStage, 0);
-                InterlockedExchange(&s.removeRequestedByUsbd, 0);
-                InterlockedExchange(&s.used, 0);
+                s.inFlight = 0;
+                s.cancelSent = 0;
+                s.removeCompleted = 0;
+                s.attached = 0;
+                s.ready = 0;
+                s.removing = 0;
+                s.closeStage = 0;
+                s.removeRequestedByUsbd = 0;
+                s.used = 0;
                 InterlockedIncrement(&g_generation);
             } else {
-                InterlockedExchange(&s.inFlight, 0);
-                InterlockedExchange(&s.cancelSent, 0);
-                InterlockedExchange(&s.removeCompleted, 0);
-                InterlockedExchange(&s.attached, 0);
-                InterlockedExchange(&s.ready, 0);
-                InterlockedExchange(&s.removing, 0);
-                InterlockedExchange(&s.closeStage, 0);
+                s.inFlight = 0;
+                s.cancelSent = 0;
+                s.removeCompleted = 0;
+                s.attached = 0;
+                s.ready = 0;
+                s.removing = 0;
+                s.closeStage = 0;
             }
         }
     }
@@ -1292,8 +1230,8 @@ static void ReadPadSnapshot(HidUsbSlot& s, HidPadState& out) {
 }
 
 static void DecodePendingReports(HidUsbSlot& s) {
-    const LONG head = InterlockedCompareExchange(&s.ringHead, 0, 0);
-    LONG tail = InterlockedCompareExchange(&s.ringTail, 0, 0);
+    const LONG head = s.ringHead;
+    LONG tail = s.ringTail;
     if (head == tail) return;
 
     int budget = 8;
@@ -1310,8 +1248,8 @@ static void DecodePendingReports(HidUsbSlot& s) {
             else                st.buttons = static_cast<u16>(st.buttons & ~HID_PAD_GUIDE_BIT);
             st.valid = 1u;
             if (guideNow != 0u && s.prevGuide == 0u) {
-                InterlockedExchange(&g_guideLatched, 1);
-                InterlockedExchange(&s.guideLatched, 1);
+                g_guideLatched = 1;
+                s.guideLatched = 1;
             }
             s.prevGuide = guideNow;
             InterlockedIncrement(&s.padSeq);
@@ -1327,9 +1265,9 @@ static void DecodePendingReports(HidUsbSlot& s) {
                 SendInterruptOut(s, ack, 13u, 150);
             }
             InterlockedIncrement(&s.reports);
-            InterlockedExchange(&s.lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
+            s.lastReportMs = static_cast<LONG>(AnyLink_NowMs());
             ++tail;
-            InterlockedExchange(&s.ringTail, tail);
+            s.ringTail = tail;
             continue;
         }
 
@@ -1357,8 +1295,7 @@ static void DecodePendingReports(HidUsbSlot& s) {
             HidPadState st;
             memset(&st, 0, sizeof(st));
             if (Hid_DecodeGamepad(s.info, data, len, st)) {
-                if (s.info.family == HID_FAMILY_SWITCH_PRO && len >= 1u &&
-                    data[0] == 0x30u) {
+                if (s.info.family == HID_FAMILY_SWITCH_PRO && len >= 1u && data[0] == 0x30u) {
                     s.switchFull = 1u;
                 }
                 if (s.info.family == HID_FAMILY_STEAM) {
@@ -1368,8 +1305,8 @@ static void DecodePendingReports(HidUsbSlot& s) {
                 if (knownBatt != 0xFFu) st.battery = knownBatt;
                 const u8 guideNow = ((st.buttons & HID_PAD_GUIDE_BIT) != 0u) ? 1u : 0u;
                 if (guideNow != 0u && s.prevGuide == 0u) {
-                    InterlockedExchange(&g_guideLatched, 1);
-                    InterlockedExchange(&s.guideLatched, 1);
+                    g_guideLatched = 1;
+                    s.guideLatched = 1;
                 }
                 s.prevGuide = guideNow;
                 InterlockedIncrement(&s.padSeq);
@@ -1377,34 +1314,33 @@ static void DecodePendingReports(HidUsbSlot& s) {
                 memcpy(&s.pad, &st, sizeof(st));
                 __lwsync();
                 InterlockedIncrement(&s.padSeq);
-                InterlockedExchange(&s.battery, (knownBatt != 0xFFu) ? knownBatt : st.battery);
+                s.battery = (knownBatt != 0xFFu) ? knownBatt : st.battery;
             } else if (s.info.family == HID_FAMILY_FLYDIGI && s.flydigiUndecodedLogged == 0u && len >= 2u) {
                 s.flydigiUndecodedLogged = 1u;
                 char hexBuf[64];
                 int pos = 0;
                 const u16 dumpLen = (len < 16u) ? len : 16u;
                 for (u16 bi = 0u; bi < dumpLen && pos + 3 < static_cast<int>(sizeof(hexBuf)); ++bi) {
-                    pos += _snprintf(hexBuf + pos, sizeof(hexBuf) - pos, "%02X ", static_cast<unsigned>(data[bi]));
+                    pos += _snprintf(hexBuf + pos, sizeof(hexBuf) - pos, "%02X ", data[bi]);
                 }
                 hexBuf[sizeof(hexBuf) - 1] = '\0';
-                
             }
         }
         InterlockedIncrement(&s.reports);
-        InterlockedExchange(&s.lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
+        s.lastReportMs = static_cast<LONG>(AnyLink_NowMs());
         ++tail;
-        InterlockedExchange(&s.ringTail, tail);
+        s.ringTail = tail;
     }
 }
 
 static void ServiceWatchdog(HidUsbSlot& s, DWORD now) {
-    if (InterlockedCompareExchange(&s.ready, 0, 0) == 0) return;
-    if (InterlockedCompareExchange(&s.removing, 0, 0) != 0) return;
+    if (s.ready == 0) return;
+    if (s.removing != 0) return;
 
-    const LONG armed = InterlockedCompareExchange(&s.armed, 0, 0);
-    const LONG inFlight = InterlockedCompareExchange(&s.inFlight, 0, 0);
-    const LONG cbDepth = InterlockedCompareExchange(&s.cbDepth, 0, 0);
-    const DWORD lastSubmit = static_cast<DWORD>(InterlockedCompareExchange(&s.lastSubmitMs, 0, 0));
+    const LONG armed = s.armed;
+    const LONG inFlight = s.inFlight;
+    const LONG cbDepth = s.cbDepth;
+    const DWORD lastSubmit = static_cast<DWORD>(s.lastSubmitMs);
 
     if (armed == 0 && inFlight == 0 && cbDepth == 0) {
         if ((now - lastSubmit) > 300u) {
@@ -1416,19 +1352,12 @@ static void ServiceWatchdog(HidUsbSlot& s, DWORD now) {
 static void ServiceSlotNotifications(HidUsbSlot& s) {
     const int idx = SlotIndex(&s);
 
-    if (InterlockedExchange(&g_matchLogPending, 0) != 0) {
-        
-    }
     if (InterlockedExchange(&g_addFailPending, 0) != 0) {
-        LogError("[HID-USB] AddDevice failed (%d VID=0x%04X PID=0x%04X).",
-                 static_cast<int>(InterlockedCompareExchange(&g_addFailReason, 0, 0)),
-                 static_cast<unsigned>(InterlockedCompareExchange(&g_addFailVid, 0, 0)),
-                 static_cast<unsigned>(InterlockedCompareExchange(&g_addFailPid, 0, 0)));
+        LogError("[HID-USB] AddDevice failed (%d VID=0x%04X PID=0x%04X).", g_addFailReason, g_addFailVid, g_addFailPid);
     }
 
     if (InterlockedExchange(&s.pendingErrorLog, 0) != 0) {
-        LogError("[HID-USB] slot %d: repeated errors (last 0x%08X).",
-                 idx, static_cast<unsigned>(InterlockedCompareExchange(&s.lastErrorStatus, 0, 0)));
+        LogError("[HID-USB] slot %d: repeated errors (last 0x%08X).", idx, s.lastErrorStatus);
     }
 
     if (InterlockedExchange(&s.notifyConnected, 0) != 0) {
@@ -1441,18 +1370,9 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
         msg[159] = L'\0';
         ShowConsoleNotification(msg);
         LogInfo("[HID-USB] slot %d connected: %s (VID=0x%04X PID=0x%04X if=%u sub=%u proto=%u ep=0x%02X epOut=0x%02X(h=0x%08X) maxPkt=%u int=%u fields=%u reportIds=%u type=%s family=%s protocol=%s)",
-                idx, s.name,
-                static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid),
-                static_cast<unsigned>(s.ifNum), static_cast<unsigned>(s.subClass),
-                static_cast<unsigned>(s.protocol),
-                static_cast<unsigned>(s.epAddr),
-                static_cast<unsigned>(s.epOutAddr),
-                static_cast<unsigned>(s.epOut),
-                static_cast<unsigned>(s.maxPkt), static_cast<unsigned>(s.interval),
-                static_cast<unsigned>(s.info.fieldCount),
-                static_cast<unsigned>(s.info.hasReportIds),
-                Hid_KindName(s.info.kind), Hid_FamilyName(s.info.family),
-                Hid_ProtocolName(s.info.protocol));
+                idx, s.name, s.vid, s.pid, s.ifNum, s.subClass, s.protocol, s.epAddr, s.epOutAddr, s.epOut, s.maxPkt,
+                s.interval, s.info.fieldCount, s.info.hasReportIds, Hid_KindName(s.info.kind),
+                Hid_FamilyName(s.info.family), Hid_ProtocolName(s.info.protocol));
     }
 
     if (InterlockedExchange(&s.notifyFailed, 0) != 0) {
@@ -1481,34 +1401,32 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
 
     if (InterlockedExchange(&g_slotLimitPending, 0) != 0) {
         wchar_t msg[160];
-        _snwprintf(msg, 159, L"AnyLink 360: HID slots full (max %u)", static_cast<unsigned>(HID_USB_MAX_SLOTS));
+        _snwprintf(msg, 159, L"AnyLink 360: HID slots full (max %u)", HID_USB_MAX_SLOTS);
         msg[159] = L'\0';
         ShowConsoleNotification(msg);
-        LogError("[HID-USB] All %d slots are used; device ignored.",
-                 HID_USB_MAX_SLOTS);
+        LogError("[HID-USB] All %d slots are used; device ignored.", HID_USB_MAX_SLOTS);
     }
 }
 
 static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
     if (s.rumbleDisabled != 0u) return;
     if (s.info.family == HID_FAMILY_STEAM) return;
-    if (s.info.family == HID_FAMILY_FLYDIGI &&
-        InterlockedCompareExchange(&s.reports, 0, 0) == 0) return;
-    if (InterlockedCompareExchange(&s.ready, 0, 0) == 0) return;
-    if (InterlockedCompareExchange(&s.removing, 0, 0) != 0) return;
+    if (s.info.family == HID_FAMILY_FLYDIGI && s.reports == 0) return;
+    if (s.ready == 0) return;
+    if (s.removing != 0) return;
     if (s.info.kind != HID_KIND_GAMEPAD && s.info.kind != HID_KIND_MULTI) return;
 
-    const u16 left  = static_cast<u16>(InterlockedCompareExchange(&s.targetLeftMotor, 0, 0) & 0xFFFF);
-    const u16 right = static_cast<u16>(InterlockedCompareExchange(&s.targetRightMotor, 0, 0) & 0xFFFF);
-    const u8  pl    = static_cast<u8>(InterlockedCompareExchange(&s.targetPlayer, 0, 0) & 0x03);
-    const bool dirty = (InterlockedCompareExchange(&s.rumbleDirty, 0, 0) != 0);
+    const u16 left  = static_cast<u16>(s.targetLeftMotor & 0xFFFF);
+    const u16 right = static_cast<u16>(s.targetRightMotor & 0xFFFF);
+    const u8  pl    = static_cast<u8>(s.targetPlayer & 0x03);
+    const bool dirty = (s.rumbleDirty != 0);
     const bool keepAlive = (s.lastLeftMotor > 0u || s.lastRightMotor > 0u) && ((now - s.lastRumbleMs) >= 450u);
     if (!dirty && !keepAlive) return;
 
     const bool immediate = (left == 0u && right == 0u) || (pl != s.lastPlayer);
     if (dirty && !immediate && !keepAlive && (now - s.lastRumbleMs) < 50u) return;
 
-    InterlockedExchange(&s.rumbleDirty, 0);
+    s.rumbleDirty = 0;
     const u8 left8  = static_cast<u8>((left >> 8) & 0xFFu);
     const u8 right8 = static_cast<u8>((right >> 8) & 0xFFu);
     bool sent = false;
@@ -1678,7 +1596,6 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
         if ((s.info.family == HID_FAMILY_PS4 || s.info.family == HID_FAMILY_PS5) &&
             (!sent || (s.rumbleLogged == 0u && (left > 0u || right > 0u)))) {
             if (sent && (left > 0u || right > 0u)) s.rumbleLogged = 1u;
-            
         }
         if (sent) {
             s.rumbleFailCount = 0u;
@@ -1687,8 +1604,7 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
             s.lastPlayer      = pl;
             s.lastRumbleMs    = now;
         } else {
-            const u8 maxFails = (s.info.family == HID_FAMILY_PS3 ||
-                                 s.info.family == HID_FAMILY_PS4 ||
+            const u8 maxFails = (s.info.family == HID_FAMILY_PS3 || s.info.family == HID_FAMILY_PS4 ||
                                  s.info.family == HID_FAMILY_PS5) ? 10u : 3u;
             if (++s.rumbleFailCount >= maxFails) {
                 s.rumbleDisabled = 1u;
@@ -1701,19 +1617,16 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
 static void ServiceSlot(HidUsbSlot& s, DWORD now) {
     ServiceSlotNotifications(s);
 
-    if (InterlockedCompareExchange(&s.removing, 0, 0) != 0) {
-        InterlockedExchange(&s.needInit, 0);
+    if (s.removing != 0) {
+        s.needInit = 0;
         if (g_api.pCancelAsync) {
-            if (InterlockedCompareExchange(&s.inFlight, 0, 0) != 0 &&
-                InterlockedExchange(&s.cancelSent, 1) == 0) {
+            if (s.inFlight != 0 && InterlockedExchange(&s.cancelSent, 1) == 0) {
                 UsbdDpc_CancelAsync(&s.intTrb);
             }
-            if (InterlockedCompareExchange(&s.outPending, 0, 0) != 0 &&
-                InterlockedExchange(&s.outCancelSent, 1) == 0) {
+            if (s.outPending != 0 && InterlockedExchange(&s.outCancelSent, 1) == 0) {
                 UsbdDpc_CancelAsync(&s.outTrb);
             }
-            if (InterlockedCompareExchange(&s.ctrlPending, 0, 0) != 0 &&
-                InterlockedExchange(&s.ctrlCancelSent, 1) == 0) {
+            if (s.ctrlPending != 0 && InterlockedExchange(&s.ctrlCancelSent, 1) == 0) {
                 UsbdDpc_CancelAsync(&s.ctrlTrb.trb);
             }
         }
@@ -1721,7 +1634,7 @@ static void ServiceSlot(HidUsbSlot& s, DWORD now) {
         return;
     }
 
-    if (InterlockedCompareExchange(&s.needInit, 0, 0) != 0) {
+    if (s.needInit != 0) {
         if (InterlockedExchange(&s.needInit, 0) != 0) {
             if (!RunInitSequence(s)) {
                 if (s.lastError[0] != '\0') {
@@ -1732,13 +1645,12 @@ static void ServiceSlot(HidUsbSlot& s, DWORD now) {
         }
     }
 
-    if (InterlockedCompareExchange(&s.ready, 0, 0) != 0) {
+    if (s.ready != 0) {
         DecodePendingReports(s);
         if (s.info.family == HID_FAMILY_SWITCH_PRO)
             ServiceSwitchProHandshake(s, now);
-        if (s.info.family == HID_FAMILY_STEAM && s.pid == 0x1142u &&
-            s.steamSeenState != 0u && s.steamLizardDone == 0u &&
-            (s.steamCfgMs == 0u || (now - s.steamCfgMs) >= 1000u)) {
+        if (s.info.family == HID_FAMILY_STEAM && s.pid == 0x1142u && s.steamSeenState != 0u &&
+            s.steamLizardDone == 0u && (s.steamCfgMs == 0u || (now - s.steamCfgMs) >= 1000u)) {
             s.steamCfgMs = now ? now : 1u;
             if (SteamDisableLizard(s)) s.steamLizardDone = 1u;
         }
@@ -1756,15 +1668,14 @@ static void ServiceAllSlots() {
         __try {
             ServiceSlot(g_slots[i], now);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            LogError("[HID-USB] Exception in slot %d: 0x%08X", i,
-                     static_cast<unsigned>(GetExceptionCode()));
+            LogError("[HID-USB] Exception in slot %d: 0x%08X", i, GetExceptionCode());
         }
     }
 }
 
 static void FlushMatches() {
     for (int i = 0; i < kMatchSlots; ++i) {
-        InterlockedExchange(&g_matches[i].state, HID_MATCH_FREE);
+        g_matches[i].state = HID_MATCH_FREE;
     }
 }
 
@@ -1781,19 +1692,19 @@ static HidMatchEntry* ClaimMatch() {
 
 static void PublishMatch(HidMatchEntry* m) {
     if (!m) return;
-    InterlockedExchange(&m->state, HID_MATCH_READY);
+    m->state = HID_MATCH_READY;
 }
 
 static void ReleaseMatch(HidMatchEntry* m) {
     if (!m) return;
-    InterlockedExchange(&m->state, HID_MATCH_FREE);
+    m->state = HID_MATCH_FREE;
 }
 
 static void PurgeExpiredMatches() {
     const DWORD now = AnyLink_NowMs();
     for (int i = 0; i < kMatchSlots; ++i) {
         HidMatchEntry& m = g_matches[i];
-        const LONG st = InterlockedCompareExchange(&m.state, 0, 0);
+        const LONG st = m.state;
         if (st == HID_MATCH_READY && (now - m.ms) > 3000u) {
             ReleaseMatch(&m);
         } else if (st == HID_MATCH_WRITING && (now - m.ms) > 1000u) {
@@ -1806,7 +1717,7 @@ static bool HasFreshMatch(u16 vid, u16 pid, u8 ifNum) {
     const DWORD now = AnyLink_NowMs();
     for (int i = 0; i < kMatchSlots; ++i) {
         HidMatchEntry& m = g_matches[i];
-        if (InterlockedCompareExchange(&m.state, 0, 0) != HID_MATCH_READY) continue;
+        if (m.state != HID_MATCH_READY) continue;
         if (m.vid == vid && m.pid == pid && m.ifNum == ifNum && (now - m.ms) < 2000u) {
             return true;
         }
@@ -1820,7 +1731,7 @@ static HidMatchEntry* TakeMatchFor(u16 vid, u16 pid) {
     const DWORD now = AnyLink_NowMs();
     for (int i = 0; i < kMatchSlots; ++i) {
         HidMatchEntry& m = g_matches[i];
-        if (InterlockedCompareExchange(&m.state, 0, 0) != HID_MATCH_READY) continue;
+        if (m.state != HID_MATCH_READY) continue;
         if (now - m.ms > 3000u) {
             ReleaseMatch(&m);
             continue;
@@ -1841,7 +1752,7 @@ static HidMatchEntry* TakeMatchFor(u16 vid, u16 pid) {
 static int BusySlotCount() {
     int n = 0;
     for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
-        if (InterlockedCompareExchange(&g_slots[i].used, 0, 0) != 0) ++n;
+        if (g_slots[i].used != 0) ++n;
     }
     return n;
 }
@@ -1849,7 +1760,7 @@ static int BusySlotCount() {
 static int PendingMatchCount() {
     int n = 0;
     for (int i = 0; i < kMatchSlots; ++i) {
-        if (InterlockedCompareExchange(&g_matches[i].state, 0, 0) != HID_MATCH_FREE) ++n;
+        if (g_matches[i].state != HID_MATCH_FREE) ++n;
     }
     return n;
 }
@@ -1864,8 +1775,8 @@ static HidUsbSlot* FindSlotByDevice(void* device) {
 
 static void FillStatus(HidUsbSlot& s, HidUsbStatus& out) {
     memset(&out, 0, sizeof(out));
-    out.attached = static_cast<u8>(InterlockedCompareExchange(&s.attached, 0, 0) ? 1 : 0);
-    out.ready = static_cast<u8>(InterlockedCompareExchange(&s.ready, 0, 0) ? 1 : 0);
+    out.attached = static_cast<u8>(s.attached ? 1 : 0);
+    out.ready = static_cast<u8>(s.ready ? 1 : 0);
     out.kind = s.info.kind;
     out.brand = s.info.brand;
     out.model = s.info.model;
@@ -1880,10 +1791,10 @@ static void FillStatus(HidUsbSlot& s, HidUsbStatus& out) {
     out.pid = s.pid;
     out.maxPacket = s.maxPkt;
     out.reportLen = s.info.inputMaxBits ? static_cast<u16>((s.info.inputMaxBits + 7) / 8) : 0;
-    out.reports = static_cast<u32>(InterlockedCompareExchange(&s.reports, 0, 0));
-    out.dropped = static_cast<u32>(InterlockedCompareExchange(&s.dropped, 0, 0));
-    out.lastReportMs = static_cast<u32>(InterlockedCompareExchange(&s.lastReportMs, 0, 0));
-    const LONG b = InterlockedCompareExchange(&s.battery, 0, 0);
+    out.reports = static_cast<u32>(s.reports);
+    out.dropped = static_cast<u32>(s.dropped);
+    out.lastReportMs = static_cast<u32>(s.lastReportMs);
+    const LONG b = s.battery;
     out.battery = (b < 0 || b > 100) ? 0xFF : static_cast<u8>(b);
     ReadPadSnapshot(s, out.pad);
     memcpy(&out.keyboard, &s.keyboard, sizeof(out.keyboard));
@@ -1897,7 +1808,7 @@ static void FillStatus(HidUsbSlot& s, HidUsbStatus& out) {
     int pads = 0;
     u8 mask = 0;
     for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
-        if (InterlockedCompareExchange(&g_slots[i].attached, 0, 0) != 0) {
+        if (g_slots[i].attached != 0) {
             ++count;
             mask |= static_cast<u8>(1u << i);
             if (g_slots[i].info.kind == HID_KIND_GAMEPAD || g_slots[i].info.kind == HID_KIND_MULTI) {
@@ -1912,8 +1823,7 @@ static void FillStatus(HidUsbSlot& s, HidUsbStatus& out) {
 
 static void HidWorkerLoop() {
     DWORD lastLog = 0;
-    while (InterlockedCompareExchange(&g_workerRunning, 0, 0) != 0 &&
-           InterlockedCompareExchange(&g_shuttingDown, 0, 0) == 0) {
+    while (g_workerRunning != 0 && g_shuttingDown == 0) {
         __try {
             ServiceAllSlots();
 
@@ -1922,23 +1832,21 @@ static void HidWorkerLoop() {
                 lastLog = now;
                 for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
                     HidUsbSlot& s = g_slots[i];
-                    if (InterlockedCompareExchange(&s.attached, 0, 0) == 0) continue;
-                    
+                    if (s.attached == 0) continue;
                 }
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            LogError("[HID-USB] Exception in the worker: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+            LogError("[HID-USB] Exception in the worker: 0x%08X", GetExceptionCode());
         }
         Sleep(10);
     }
-    InterlockedExchange(&g_workerRunning, 0);
+    g_workerRunning = 0;
 }
 
 static DWORD WINAPI HidWorkerProc(LPVOID /*param*/) {
     HidWorkerLoop();
     return 0;
 }
-
 }
 
 bool HidUsb_Initialize() {
@@ -1973,17 +1881,9 @@ bool HidUsb_Initialize() {
             return false;
         }
 
-        InterlockedExchange(&g_workerRunning, 1);
+        g_workerRunning = 1;
         DWORD tid = 0;
-        ExCreateThread(
-            &g_workerThread,
-            0x10000,
-            &tid,
-            (PVOID)XapiThreadStartup,
-            HidWorkerProc,
-            NULL,
-            0x02
-        );
+        ExCreateThread(&g_workerThread, 0x10000, &tid, (PVOID)XapiThreadStartup, HidWorkerProc, NULL, 0x02 );
         if (g_workerThread) {
             XSetThreadProcessor(g_workerThread, 3);
             ResumeThread(g_workerThread);
@@ -1991,20 +1891,18 @@ bool HidUsb_Initialize() {
             LogError("[HID-USB] Could not create the thread; using the main loop.");
         }
 
-        LogInfo("[HID-USB] Ready: %d slots, capture %s.",
-                HID_USB_MAX_SLOTS,
-                (InterlockedCompareExchange(&g_enabled, 0, 0) != 0) ? "on" : "off");
+        LogInfo("[HID-USB] Ready: %d slots, capture %s.", HID_USB_MAX_SLOTS, (g_enabled != 0) ? "on" : "off");
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("[HID-USB] Exception while starting: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+        LogError("[HID-USB] Exception while starting: 0x%08X", GetExceptionCode());
         return false;
     }
 }
 
 void HidUsb_Shutdown() {
     __try {
-        InterlockedExchange(&g_shuttingDown, 1);
-        InterlockedExchange(&g_workerRunning, 0);
+        g_shuttingDown = 1;
+        g_workerRunning = 0;
         if (g_workerThread) {
             WaitForSingleObject(g_workerThread, 2000);
             CloseHandle(g_workerThread);
@@ -2013,18 +1911,18 @@ void HidUsb_Shutdown() {
         for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
             HidUsbSlot& s = g_slots[i];
             if (s.device == NULL) continue;
-            InterlockedExchange(&s.needInit, 0);
-            InterlockedExchange(&s.removing, 1);
-            InterlockedExchange(&s.ready, 0);
+            s.needInit = 0;
+            s.removing = 1;
+            s.ready = 0;
             for (int w = 0; w < 30 && s.device != NULL; ++w) {
-                if (g_api.pCancelAsync && InterlockedCompareExchange(&s.inFlight, 0, 0) != 0) {
+                if (g_api.pCancelAsync && s.inFlight != 0) {
                     UsbdDpc_CancelAsync(&s.intTrb);
                 }
                 AdvanceClose(s);
                 Sleep(10);
             }
             if (s.device != NULL) {
-                if (InterlockedCompareExchange(&s.removeRequestedByUsbd, 0, 0) != 0) {
+                if (s.removeRequestedByUsbd != 0) {
                     void* dev = s.device;
                     s.device = NULL;
                     if (g_api.pRemoveComplete) {
@@ -2036,8 +1934,8 @@ void HidUsb_Shutdown() {
             }
         }
         FlushMatches();
-        InterlockedExchange(&g_initialized, 0);
-        InterlockedExchange(&g_shuttingDown, 0);
+        g_initialized = 0;
+        g_shuttingDown = 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
@@ -2048,7 +1946,7 @@ void HidUsb_TickPassive() {
             ServiceAllSlots();
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("[HID-USB] Exception in TickPassive: 0x%08X", static_cast<unsigned>(GetExceptionCode()));
+        LogError("[HID-USB] Exception in TickPassive: 0x%08X", GetExceptionCode());
     }
 }
 
@@ -2056,7 +1954,7 @@ bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc) {
     __try {
         if (!ifDesc || !devDesc) return false;
         if (!IsMemoryAddressValid(ifDesc) || !IsMemoryAddressValid(devDesc)) return false;
-        if (InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) return false;
+        if (g_shuttingDown != 0) return false;
 
         if (ifDesc[0] < 9u || ifDesc[1] != 0x04u) return false;
         if (ifDesc[3] != 0u) return false;
@@ -2067,16 +1965,11 @@ bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc) {
         const u16 vid = ReadLe16(reinterpret_cast<const u8*>(&dd->idVendor));
         const u16 pid = ReadLe16(reinterpret_cast<const u8*>(&dd->idProduct));
 
-        if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0) return false;
+        if (g_enabled == 0) return false;
         const bool isXinput = (ifDesc[5] == 0xFFu && ifDesc[6] == 0x5Du && ifDesc[7] == 0x01u);
         const bool isXid    = (ifDesc[5] == 0x58u && ifDesc[6] == 0x42u);
 
-        if (!UsbFilter_ShouldClaim(
-                vid, pid, dd->bDeviceClass,
-                ifDesc[5], ifDesc[6], ifDesc[7], ifDesc[2],
-                InterlockedCompareExchange(&g_genericMode, 0, 0) != 0,
-                IsNotedAudioDevice(vid, pid),
-                UsbdSec_IsActive())) {
+        if (!UsbFilter_ShouldClaim(vid, pid, dd->bDeviceClass, ifDesc[5], ifDesc[6], ifDesc[7], ifDesc[2], g_genericMode != 0, IsNotedAudioDevice(vid, pid), UsbdSec_IsActive())) {
             return false;
         }
 
@@ -2090,22 +1983,22 @@ bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc) {
                 return false;
             } else {
                 const bool known = IsKnownGamepadVid(vid);
-                if (!known && InterlockedCompareExchange(&g_genericMode, 0, 0) == 0) return false;
+                if (!known && g_genericMode == 0) return false;
                 if (sub != 0x00u && sub != 0x01u) {
-                    if (InterlockedCompareExchange(&g_genericMode, 0, 0) == 0) return false;
+                    if (g_genericMode == 0) return false;
                 }
             }
         }
 
         PurgeExpiredMatches();
         if ((BusySlotCount() + PendingMatchCount()) >= HID_USB_MAX_SLOTS) {
-            InterlockedExchange(&g_slotLimitPending, 1);
+            g_slotLimitPending = 1;
             return false;
         }
 
         HidMatchEntry* m = ClaimMatch();
         if (!m) {
-            InterlockedExchange(&g_slotLimitPending, 1);
+            g_slotLimitPending = 1;
             return false;
         }
         m->vid = vid;
@@ -2117,10 +2010,6 @@ bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc) {
         m->isXinput = isXinput ? 1u : 0u;
         m->isXid = isXid ? 1u : 0u;
         PublishMatch(m);
-        InterlockedExchange(&g_lastMatchVid, vid);
-        InterlockedExchange(&g_lastMatchPid, pid);
-        InterlockedExchange(&g_lastMatchIf, ifDesc[2]);
-        InterlockedExchange(&g_matchLogPending, 1);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -2143,7 +2032,7 @@ bool HidUsb_HasPendingMatchEx(u16 vid, u16 pid, bool* outAllowComposite, bool* o
     const DWORD now = AnyLink_NowMs();
     for (int i = 0; i < kMatchSlots; ++i) {
         HidMatchEntry& m = g_matches[i];
-        if (InterlockedCompareExchange(&m.state, 0, 0) != HID_MATCH_READY) continue;
+        if (m.state != HID_MATCH_READY) continue;
         if ((now - m.ms) > 3000u) continue;
         if ((vid == 0u && pid == 0u) || (m.vid == vid && m.pid == pid)) {
             if (outAllowComposite) {
@@ -2161,7 +2050,7 @@ bool HidUsb_HasPendingMatchEx(u16 vid, u16 pid, bool* outAllowComposite, bool* o
 void HidUsb_DiscardPendingMatch(u16 vid, u16 pid) {
     for (int i = 0; i < kMatchSlots; ++i) {
         HidMatchEntry& m = g_matches[i];
-        if (InterlockedCompareExchange(&m.state, 0, 0) != HID_MATCH_READY) continue;
+        if (m.state != HID_MATCH_READY) continue;
         if (m.vid == vid && m.pid == pid) {
             InterlockedCompareExchange(&m.state, HID_MATCH_FREE, HID_MATCH_READY);
         }
@@ -2183,8 +2072,8 @@ void HidUsb_AddDevice(void* device) {
             }
         }
         if (!slot) {
-            InterlockedExchange(&g_addFailReason, 1);
-            InterlockedExchange(&g_addFailPending, 1);
+            g_addFailReason = 1;
+            g_addFailPending = 1;
             g_api.pAddComplete(device, STATUS_UNSUCCESSFUL);
             return;
         }
@@ -2200,16 +2089,14 @@ void HidUsb_AddDevice(void* device) {
             bool allowComp = false;
             bool isHidOrXid = false;
             const bool hasMatch = HidUsb_HasPendingMatchEx(vid, pid, &allowComp, &isHidOrXid);
-            if ((vid == 0x045Eu && !Hid_IsKnownGipController(vid, pid) &&
-                 !Hid_IsXbox360HidPad(vid, pid) && (!hasMatch || !isHidOrXid)) ||
-                cls == 0x08u || cls == 0x09u ||
-                cls == 0x01u || (cls == 0xEFu && !allowComp) || cls == 0xE0u) {
-                InterlockedExchange(&slot->used, 0);
+            if ((vid == 0x045Eu && !Hid_IsKnownGipController(vid, pid) && !Hid_IsXbox360HidPad(vid, pid) && (!hasMatch || !isHidOrXid)) ||
+                cls == 0x08u || cls == 0x09u || cls == 0x01u || (cls == 0xEFu && !allowComp) || cls == 0xE0u) {
+                slot->used = 0;
                 HidUsb_DiscardPendingMatch(vid, pid);
-                InterlockedExchange(&g_addFailVid, vid);
-                InterlockedExchange(&g_addFailPid, pid);
-                InterlockedExchange(&g_addFailReason, 4);
-                InterlockedExchange(&g_addFailPending, 1);
+                g_addFailVid = vid;
+                g_addFailPid = pid;
+                g_addFailReason = 4;
+                g_addFailPending = 1;
                 g_api.pAddComplete(device, STATUS_UNSUCCESSFUL);
                 return;
             }
@@ -2217,48 +2104,47 @@ void HidUsb_AddDevice(void* device) {
 
         match = TakeMatchFor(vid, pid);
         if (!match) {
-            InterlockedExchange(&slot->used, 0);
-            InterlockedExchange(&g_addFailVid, vid);
-            InterlockedExchange(&g_addFailPid, pid);
-            InterlockedExchange(&g_addFailReason, 2);
-            InterlockedExchange(&g_addFailPending, 1);
+            slot->used = 0;
+            g_addFailVid = vid;
+            g_addFailPid = pid;
+            g_addFailReason = 2;
+            g_addFailPending = 1;
             g_api.pAddComplete(device, STATUS_UNSUCCESSFUL);
             return;
         }
 
-        InterlockedExchange(&slot->attached, 0);
-        InterlockedExchange(&slot->ready, 0);
-        InterlockedExchange(&slot->needInit, 0);
-        InterlockedExchange(&slot->removing, 0);
-        InterlockedExchange(&slot->removeRequestedByUsbd, 0);
-        InterlockedExchange(&slot->removeCompleted, 0);
-        InterlockedExchange(&slot->armed, 0);
-        InterlockedExchange(&slot->inFlight, 0);
-        InterlockedExchange(&slot->cancelSent, 0);
-        InterlockedExchange(&slot->outCancelSent, 0);
-        InterlockedExchange(&slot->ctrlCancelSent, 0);
-        InterlockedExchange(&slot->closeStage, 0);
-        InterlockedExchange(&slot->closeDone, 0);
-        InterlockedExchange(&slot->closeBusy, 0);
-        InterlockedExchange(&slot->closeQuarantined, 0);
-        InterlockedExchange(&slot->ctrlPending, 0);
-        InterlockedExchange(&slot->ctrlStatus, 0);
-        InterlockedExchange(&slot->outPending, 0);
-        InterlockedExchange(&slot->outStatus, 0);
-        InterlockedExchange(&slot->reports, 0);
-        InterlockedExchange(&slot->dropped, 0);
-        InterlockedExchange(&slot->errors, 0);
-        InterlockedExchange(&slot->lastReportMs, 0);
-        InterlockedExchange(&slot->lastSubmitMs, 0);
-        InterlockedExchange(&slot->battery, 0xFF);
+        slot->attached = 0;
+        slot->ready = 0;
+        slot->needInit = 0;
+        slot->removing = 0;
+        slot->removeRequestedByUsbd = 0;
+        slot->removeCompleted = 0;
+        slot->armed = 0;
+        slot->inFlight = 0;
+        slot->cancelSent = 0;
+        slot->outCancelSent = 0;
+        slot->ctrlCancelSent = 0;
+        slot->closeStage = 0;
+        slot->closeDone = 0;
+        slot->closeBusy = 0;
+        slot->ctrlPending = 0;
+        slot->ctrlStatus = 0;
+        slot->outPending = 0;
+        slot->outStatus = 0;
+        slot->reports = 0;
+        slot->dropped = 0;
+        slot->errors = 0;
+        slot->lastReportMs = 0;
+        slot->lastSubmitMs = 0;
+        slot->battery = 0xFF;
         InterlockedExchange(&slot->padSeq, 0);
-        InterlockedExchange(&slot->notifyConnected, 0);
-        InterlockedExchange(&slot->notifyFailed, 0);
-        InterlockedExchange(&slot->notifyDetached, 0);
-        InterlockedExchange(&slot->pendingErrorLog, 0);
-        InterlockedExchange(&slot->lastErrorStatus, 0);
-        InterlockedExchange(&slot->ringHead, 0);
-        InterlockedExchange(&slot->ringTail, 0);
+        slot->notifyConnected = 0;
+        slot->notifyFailed = 0;
+        slot->notifyDetached = 0;
+        slot->pendingErrorLog = 0;
+        slot->lastErrorStatus = 0;
+        slot->ringHead = 0;
+        slot->ringTail = 0;
         memset(&slot->ctrlTrb, 0, sizeof(slot->ctrlTrb));
         memset(&slot->intTrb, 0, sizeof(slot->intTrb));
         memset(&slot->outTrb, 0, sizeof(slot->outTrb));
@@ -2306,19 +2192,16 @@ void HidUsb_AddDevice(void* device) {
         slot->flydigiV2 = 0u;
         slot->flydigiDiagLines = 0u;
         slot->flydigiUndecodedLogged = 0u;
-        if (slot->vid == 0x04B4u && slot->pid == 0x2412u) {
-            InterlockedExchange(&g_flydigi2412TransitionSeen, 0);
-        }
         slot->steamCfgMs = 0u;
         slot->ps5FwVersion = 0u;
         slot->lastLeftMotor = 0u;
         slot->lastRightMotor = 0u;
         slot->lastRumbleMs = 0u;
-        InterlockedExchange(&slot->guideLatched, 0);
-        InterlockedExchange(&slot->targetLeftMotor, 0);
-        InterlockedExchange(&slot->targetRightMotor, 0);
-        InterlockedExchange(&slot->targetPlayer, 0);
-        InterlockedExchange(&slot->rumbleDirty, 0);
+        slot->guideLatched = 0;
+        slot->targetLeftMotor = 0;
+        slot->targetRightMotor = 0;
+        slot->targetPlayer = 0;
+        slot->rumbleDirty = 0;
         slot->maxPkt = kMaxPkt;
         slot->interval = 4;
         slot->reportDescLen = 0;
@@ -2326,19 +2209,19 @@ void HidUsb_AddDevice(void* device) {
         ReleaseMatch(match);
         match = NULL;
 
-        InterlockedExchange(&slot->attached, 1);
-        InterlockedExchange(&slot->needInit, 1);
+        slot->attached = 1;
+        slot->needInit = 1;
         g_api.pAddComplete(device, STATUS_SUCCESS);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ReleaseMatch(match);
         if (slot) {
             slot->device = NULL;
-            InterlockedExchange(&slot->used, 0);
+            slot->used = 0;
         }
-        InterlockedExchange(&g_addFailVid, vid);
-        InterlockedExchange(&g_addFailPid, pid);
-        InterlockedExchange(&g_addFailReason, 4);
-        InterlockedExchange(&g_addFailPending, 1);
+        g_addFailVid = vid;
+        g_addFailPid = pid;
+        g_addFailReason = 4;
+        g_addFailPending = 1;
         if (g_api.pAddComplete) {
             g_api.pAddComplete(device, STATUS_UNSUCCESSFUL);
         }
@@ -2349,33 +2232,30 @@ void HidUsb_RemoveDevice(void* device) {
     __try {
         HidUsbSlot* slot = FindSlotByDevice(device);
         if (slot) {
-            InterlockedExchange(&slot->removeRequestedByUsbd, 1);
-            if (InterlockedCompareExchange(&slot->removing, 0, 0) != 0) return;
+            slot->removeRequestedByUsbd = 1;
+            if (slot->removing != 0) return;
             const DWORD remNow = AnyLink_NowMs();
             slot->closeStartMs = remNow ? remNow : 1u;
             slot->closeStepStartMs = slot->closeStartMs;
-            InterlockedExchange(&slot->needInit, 0);
-            InterlockedExchange(&slot->ready, 0);
-            InterlockedExchange(&slot->cancelSent, 0);
-            InterlockedExchange(&slot->outCancelSent, 0);
-            InterlockedExchange(&slot->ctrlCancelSent, 0);
-            InterlockedExchange(&slot->closeStage, 0);
-            InterlockedExchange(&slot->closeDone, 0);
-            InterlockedExchange(&slot->removing, 1);
-            if (InterlockedCompareExchange(&slot->attached, 0, 0) != 0) {
-                InterlockedExchange(&slot->notifyDetached, 1);
+            slot->needInit = 0;
+            slot->ready = 0;
+            slot->cancelSent = 0;
+            slot->outCancelSent = 0;
+            slot->ctrlCancelSent = 0;
+            slot->closeStage = 0;
+            slot->closeDone = 0;
+            slot->removing = 1;
+            if (slot->attached != 0) {
+                slot->notifyDetached = 1;
             }
             if (g_api.pCancelAsync) {
-                if (InterlockedCompareExchange(&slot->inFlight, 0, 0) != 0 &&
-                    InterlockedExchange(&slot->cancelSent, 1) == 0) {
+                if (slot->inFlight != 0 && InterlockedExchange(&slot->cancelSent, 1) == 0) {
                     g_api.pCancelAsync(&slot->intTrb);
                 }
-                if (InterlockedCompareExchange(&slot->outPending, 0, 0) != 0 &&
-                    InterlockedExchange(&slot->outCancelSent, 1) == 0) {
+                if (slot->outPending != 0 && InterlockedExchange(&slot->outCancelSent, 1) == 0) {
                     g_api.pCancelAsync(&slot->outTrb);
                 }
-                if (InterlockedCompareExchange(&slot->ctrlPending, 0, 0) != 0 &&
-                    InterlockedExchange(&slot->ctrlCancelSent, 1) == 0) {
+                if (slot->ctrlPending != 0 && InterlockedExchange(&slot->ctrlCancelSent, 1) == 0) {
                     g_api.pCancelAsync(&slot->ctrlTrb.trb);
                 }
             }
@@ -2405,8 +2285,8 @@ bool HidUsb_IsDevice(void* device) {
 bool HidUsb_HasActiveVidPid(u16 vid, u16 pid) {
     for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
         HidUsbSlot& s = g_slots[i];
-        if (InterlockedCompareExchange(&s.used, 0, 0) == 0) continue;
-        if (InterlockedCompareExchange(&s.removing, 0, 0) != 0) continue;
+        if (s.used == 0) continue;
+        if (s.removing != 0) continue;
         if (s.vid == vid && s.pid == pid) return true;
     }
     return false;
@@ -2415,7 +2295,7 @@ bool HidUsb_HasActiveVidPid(u16 vid, u16 pid) {
 bool HidUsb_GetGamepadStateSlot(u32 index, HidPadState& out) {
     if (index >= static_cast<u32>(HID_USB_MAX_SLOTS)) return false;
     HidUsbSlot& s = g_slots[index];
-    if (InterlockedCompareExchange(&s.ready, 0, 0) == 0) return false;
+    if (s.ready == 0) return false;
     if (s.info.kind != HID_KIND_GAMEPAD && s.info.kind != HID_KIND_MULTI) return false;
     ReadPadSnapshot(s, out);
     return out.valid != 0;
@@ -2438,24 +2318,24 @@ bool HidUsb_ConsumeSlotGuidePressed(u32 index) {
 void HidUsb_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx) {
     if (index >= static_cast<u32>(HID_USB_MAX_SLOTS)) return;
     HidUsbSlot& s = g_slots[index];
-    if (InterlockedCompareExchange(&s.ready, 0, 0) == 0) return;
-    InterlockedExchange(&s.targetLeftMotor, static_cast<LONG>(left));
-    InterlockedExchange(&s.targetRightMotor, static_cast<LONG>(right));
-    InterlockedExchange(&s.targetPlayer, static_cast<LONG>(playerIdx & 3u));
-    InterlockedExchange(&s.rumbleDirty, 1);
+    if (s.ready == 0) return;
+    s.targetLeftMotor = static_cast<LONG>(left);
+    s.targetRightMotor = static_cast<LONG>(right);
+    s.targetPlayer = static_cast<LONG>(playerIdx & 3u);
+    s.rumbleDirty = 1;
 }
 
 void HidUsb_SetEnabled(bool enabled) {
-    InterlockedExchange(&g_wantEnabled, enabled ? 1 : 0);
-    InterlockedExchange(&g_enabled, enabled ? 1 : 0);
+    g_wantEnabled = enabled ? 1 : 0;
+    g_enabled = enabled ? 1 : 0;
     if (!enabled) {
         FlushMatches();
-        InterlockedExchange(&g_slotLimitPending, 0);
+        g_slotLimitPending = 0;
     }
 }
 
 bool HidUsb_IsEnabled() {
-    return InterlockedCompareExchange(&g_wantEnabled, 0, 0) != 0 ||
-           InterlockedCompareExchange(&g_enabled, 0, 0) != 0;
+    return g_wantEnabled != 0 ||
+           g_enabled != 0;
 }
 

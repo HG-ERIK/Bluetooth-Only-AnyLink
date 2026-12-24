@@ -9,25 +9,19 @@ enum HidCloseAction {
 };
 
 struct HidClosePolicy {
-    static int EvaluateTransferWait(bool anyTransferBusy,
-                                    uint32_t elapsedMs,
-                                    uint32_t timeoutMs) {
+    static int EvaluateTransferWait(bool anyTransferBusy, uint32_t elapsedMs, uint32_t timeoutMs) {
         if (!anyTransferBusy) return HID_CLOSE_PROCEED;
         if (elapsedMs >= timeoutMs) return HID_CLOSE_QUARANTINE;
         return HID_CLOSE_WAIT;
     }
 
-    static int EvaluateEndpointCloseWait(bool closeDone,
-                                         uint32_t stepElapsedMs,
-                                         uint32_t stepTimeoutMs) {
+    static int EvaluateEndpointCloseWait(bool closeDone, uint32_t stepElapsedMs, uint32_t stepTimeoutMs) {
         if (closeDone) return HID_CLOSE_PROCEED;
         if (stepElapsedMs >= stepTimeoutMs) return HID_CLOSE_QUARANTINE;
         return HID_CLOSE_WAIT;
     }
 
-    static bool CanCompleteUsbdRemove(bool allTransfersIdle,
-                                      bool allEndpointsClosed,
-                                      bool usbdRequestedRemove) {
+    static bool CanCompleteUsbdRemove(bool allTransfersIdle, bool allEndpointsClosed, bool usbdRequestedRemove) {
         return allTransfersIdle && allEndpointsClosed && usbdRequestedRemove;
     }
 };
@@ -35,8 +29,7 @@ struct HidClosePolicy {
 struct XvSlotRebindPolicy {
     static const uint32_t kDefaultCooldownMs = 200u;
 
-    static bool CanReuseSlot(uint32_t unbindAtMs, uint32_t nowMs,
-                             uint32_t cooldownMs = kDefaultCooldownMs) {
+    static bool CanReuseSlot(uint32_t unbindAtMs, uint32_t nowMs, uint32_t cooldownMs = kDefaultCooldownMs) {
         if (unbindAtMs == 0u) return true;
         return static_cast<int32_t>(nowMs - unbindAtMs) >= static_cast<int32_t>(cooldownMs);
     }
@@ -68,8 +61,7 @@ struct SwitchProHandshakePolicy {
         return (hidFamily != 3u && hidFamily != 12u);
     }
 
-    static int OnInputReport(uint8_t& state, uint8_t reportId, uint8_t subCode,
-                             bool& fullReceived) {
+    static int OnInputReport(uint8_t& state, uint8_t reportId, uint8_t subCode, bool& fullReceived) {
         if (reportId == 0x30u) {
             fullReceived = true;
             state = SW_HS_DONE;
@@ -89,8 +81,7 @@ struct SwitchProHandshakePolicy {
         return SW_HS_ACT_NONE;
     }
 
-    static int OnTick(uint8_t& state, bool fullReceived,
-                      uint32_t stateElapsedMs, uint8_t& fullRetries) {
+    static int OnTick(uint8_t& state, bool fullReceived, uint32_t stateElapsedMs, uint8_t& fullRetries) {
         if (fullReceived || state == SW_HS_DONE || state == SW_HS_IDLE) {
             return SW_HS_ACT_NONE;
         }

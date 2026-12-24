@@ -14,16 +14,13 @@ u8 Hid_HatBase(const HidDeviceInfo& info) {
         }
     }
     if (info.brand == HID_BRAND_SONY) return 0;
-    if (info.brand == HID_BRAND_GAMESIR ||
-        info.brand == HID_BRAND_8BITDO ||
-        info.brand == HID_BRAND_IPEGA) {
+    if (info.brand == HID_BRAND_GAMESIR || info.brand == HID_BRAND_8BITDO || info.brand == HID_BRAND_IPEGA) {
         return 1;
     }
     return 0;
 }
 
 namespace {
-
 enum {
     kPadDpadUp    = 0x0001,
     kPadDpadDown  = 0x0002,
@@ -130,7 +127,6 @@ void AddField(HidDeviceInfo& out, u8 type, const GlobalItem& g, const LocalItem&
     f.logicalMax = g.logicalMax;
     bitOffset = static_cast<u16>(bitOffset + (array ? (g.reportSize * g.reportCount) : g.reportSize));
 }
-
 }
 
 struct HidProfileEntry {
@@ -453,8 +449,7 @@ bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out) {
                                 } else if (upage == 0x0Cu && (u == 0x0223u || u == 0x0224u)) {
                                     out.hasConsumerNav = 1u;
                                 }
-                                AddField(out, rtype, g, loc, offs[rid],
-                                         upage, u, false, -1, -1);
+                                AddField(out, rtype, g, loc, offs[rid], upage, u, false, -1, -1);
                             }
                         }
                     }
@@ -585,7 +580,6 @@ bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out) {
 }
 
 namespace {
-
 struct AxisCollect {
     int x, y, z, rx, ry, rz, slider, brake, accel;
     bool hasX, hasY, hasZ, hasRx, hasRy, hasRz, hasSlider, hasBrake, hasAccel;
@@ -706,8 +700,7 @@ u8 DecideAxisLayout(const HidDeviceInfo& info, const AxisCollect& a) {
     if (!hasZr && !hasRxy) return 1;
 
     for (int i = 0; i < 8; ++i) {
-        if (g_axisLayoutCache[i].mode != 0 &&
-            g_axisLayoutCache[i].vid == info.vid &&
+        if (g_axisLayoutCache[i].mode != 0 && g_axisLayoutCache[i].vid == info.vid &&
             g_axisLayoutCache[i].pid == info.pid) {
             return static_cast<u8>(g_axisLayoutCache[i].mode);
         }
@@ -956,9 +949,7 @@ bool DecodePs3(const u8* data, u16 dataLen, HidPadState& pad) {
     if (b0 & 0x08u) { buttons |= kPadStart;  raw |= RAW_START; }
 
     u8 hat = 0xFF;
-    ApplyDpadBits((b0 & 0x10u) != 0, (b0 & 0x40u) != 0,
-                  (b0 & 0x80u) != 0, (b0 & 0x20u) != 0,
-                  buttons, hat);
+    ApplyDpadBits((b0 & 0x10u) != 0, (b0 & 0x40u) != 0, (b0 & 0x80u) != 0, (b0 & 0x20u) != 0, buttons, hat);
 
     u8 lt = 0;
     u8 rt = 0;
@@ -1248,9 +1239,7 @@ bool DecodeSwitchPro(const u8* data, u16 dataLen, HidPadState& pad) {
     if (b3 & 0x80u) { raw |= RAW_L2; lt = 255; }
 
     u8 hat = 0xFF;
-    ApplyDpadBits((b3 & 0x02u) != 0, (b3 & 0x01u) != 0,
-                  (b3 & 0x08u) != 0, (b3 & 0x04u) != 0,
-                  buttons, hat);
+    ApplyDpadBits((b3 & 0x02u) != 0, (b3 & 0x01u) != 0, (b3 & 0x08u) != 0, (b3 & 0x04u) != 0, buttons, hat);
 
     const u32 lx = static_cast<u32>(data[5]) | ((static_cast<u32>(data[6]) & 0x0Fu) << 8);
     const u32 ly = (static_cast<u32>(data[6]) >> 4) | (static_cast<u32>(data[7]) << 4);
@@ -1305,9 +1294,7 @@ bool DecodeGameCube(const u8* data, u16 dataLen, HidPadState& pad) {
     if (b1 & 0x08u) { buttons |= kPadY; raw |= RAW_TRIANGLE; }
 
     u8 hat = 0xFF;
-    ApplyDpadBits((b1 & 0x80u) != 0, (b1 & 0x40u) != 0,
-                  (b1 & 0x10u) != 0, (b1 & 0x20u) != 0,
-                  buttons, hat);
+    ApplyDpadBits((b1 & 0x80u) != 0, (b1 & 0x40u) != 0, (b1 & 0x10u) != 0, (b1 & 0x20u) != 0, buttons, hat);
 
     if (b2 & 0x01u) { buttons |= kPadStart; raw |= RAW_START; }
     if (b2 & 0x02u) { buttons |= kPadRB;    raw |= RAW_R1; }
@@ -1342,8 +1329,7 @@ bool DecodeXInput(const u8* report, u16 len, HidPadState& pad) {
     }
     if (report[0] != 0x00u || report[1] != 0x14u) return false;
 
-    const u16 wButtons = static_cast<u16>(
-        static_cast<u16>(report[2]) | (static_cast<u16>(report[3]) << 8));
+    const u16 wButtons = static_cast<u16>(static_cast<u16>(report[2]) | (static_cast<u16>(report[3]) << 8));
     u32 raw = static_cast<u32>(wButtons);
     if (wButtons & kPadGuide) raw |= RAW_HOME;
 
@@ -1454,8 +1440,7 @@ static bool DecodeFlydigiV2Internal(const u8* report, u16 len, HidPadState& pad)
         return false;
     }
 
-    const u16 wButtons = static_cast<u16>(
-        static_cast<u16>(r[2]) | (static_cast<u16>(r[3]) << 8));
+    const u16 wButtons = static_cast<u16>(static_cast<u16>(r[2]) | (static_cast<u16>(r[3]) << 8));
     u16 buttons = wButtons;
 
     const bool up    = (wButtons & kPadDpadUp) != 0u;
@@ -1627,9 +1612,7 @@ static bool DecodeXboxGipInternal(const u8* report, u16 len, HidPadState& pad) {
     if (b5 & 0x80u) buttons |= kPadRThumb;
 
     u8 hat = 0xFFu;
-    ApplyDpadBits((b5 & 0x01u) != 0u, (b5 & 0x02u) != 0u,
-                  (b5 & 0x04u) != 0u, (b5 & 0x08u) != 0u,
-                  buttons, hat);
+    ApplyDpadBits((b5 & 0x01u) != 0u, (b5 & 0x02u) != 0u, (b5 & 0x04u) != 0u, (b5 & 0x08u) != 0u, buttons, hat);
 
     const u16 ltRaw = static_cast<u16>(static_cast<u16>(report[6]) | (static_cast<u16>(report[7]) << 8));
     const u16 rtRaw = static_cast<u16>(static_cast<u16>(report[8]) | (static_cast<u16>(report[9]) << 8));
@@ -1659,9 +1642,7 @@ bool DecodeXboxXidInternal(const u8* r, u16 len, HidPadState& pad) {
     u16 buttons = 0u;
     u32 raw = 0u;
     u8 hat = 0xFFu;
-    ApplyDpadBits((d & 0x01u) != 0u, (d & 0x02u) != 0u,
-                  (d & 0x04u) != 0u, (d & 0x08u) != 0u,
-                  buttons, hat);
+    ApplyDpadBits((d & 0x01u) != 0u, (d & 0x02u) != 0u, (d & 0x04u) != 0u, (d & 0x08u) != 0u, buttons, hat);
     if (d & 0x10u) { buttons |= kPadStart;  raw |= RAW_START; }
     if (d & 0x20u) { buttons |= kPadBack;   raw |= RAW_SELECT; }
     if (d & 0x40u) { buttons |= kPadLThumb; raw |= RAW_L3; }
@@ -1697,8 +1678,7 @@ bool DecodeWiiRemoteInternal(const u8* r, u16 len, HidPadState& pad) {
         return false;
     }
 
-    const u16 b = static_cast<u16>(static_cast<u16>(r[1]) |
-                   (static_cast<u16>(r[2]) << 8));
+    const u16 b = static_cast<u16>(static_cast<u16>(r[1]) | (static_cast<u16>(r[2]) << 8));
     u16 buttons = 0u;
     u32 raw = 0u;
     u8 hat = 0xFFu;
@@ -1820,7 +1800,6 @@ u8 ReportIdOf(const HidDeviceInfo& info, const u8* report, u16 len, const u8*& d
     dataLen = len;
     return 0;
 }
-
 }
 
 static short SteamBleS16(const u8* p) {
@@ -1934,21 +1913,18 @@ bool Hid_DecodeXiaomiBt(const u8* report, u16 len, HidPadState& pad) {
     return true;
 }
 
-bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len,
-                       HidPadState& pad) {
+bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len, HidPadState& pad) {
     if (info.family == HID_FAMILY_STEAM) {
         return DecodeSteamController(report, len, pad);
     }
     if (report &&
-        ((len >= 14u && report[0] == 0x00u && report[1] == 0x14u) ||
-         (len >= 21u && report[0] == 0x01u && report[1] == 0x00u && report[2] == 0x14u))) {
+        ((len >= 14u && report[0] == 0x00u && report[1] == 0x14u) || (len >= 21u && report[0] == 0x01u && report[1] == 0x00u && report[2] == 0x14u))) {
         if (info.family == HID_FAMILY_FLYDIGI) {
             return DecodeFlydigiV2Internal(report, len, pad);
         }
         if (DecodeXInput(report, len, pad)) return true;
     }
-    if (info.family == HID_FAMILY_GENERIC && report && len >= 10u &&
-        report[0] == 0x11u) {
+    if (info.family == HID_FAMILY_GENERIC && report && len >= 10u && report[0] == 0x11u) {
         if (DecodePs4(report + 1, static_cast<u16>(len - 1u), 0x11u, pad, 0u)) {
             return true;
         }
@@ -2115,8 +2091,7 @@ const char* Hid_KindName(u8 kind) {
     }
 }
 
-u8 Hid_ExtractKnownBattery(u16 vid, u16 pid, const HidDeviceInfo& info,
-                           const u8* report, u16 len) {
+u8 Hid_ExtractKnownBattery(u16 vid, u16 pid, const HidDeviceInfo& info, const u8* report, u16 len) {
     if (!report || len < 2) return 0xFF;
     const bool forceRid = (info.hasReportIds != 0u) ||
                           (info.family == HID_FAMILY_PS3) ||

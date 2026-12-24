@@ -28,7 +28,6 @@ extern "C" {
 }
 
 namespace {
-
 struct Drive {
     const char* name;
     const char* device;
@@ -166,8 +165,7 @@ void ParseLine(char* line, AnyLinkConfig& cfg) {
     for (int i = 0; i < kSettingCount; ++i) {
         if (strcmp(line, kSettings[i].key) == 0) {
             const int v = atoi(value);
-            SettingValue(cfg, kSettings[i]) = static_cast<u8>(
-                v < 0 ? 0 : (v > kSettings[i].maximum ? kSettings[i].maximum : v));
+            SettingValue(cfg, kSettings[i]) = static_cast<u8>(v < 0 ? 0 : (v > kSettings[i].maximum ? kSettings[i].maximum : v));
             return;
         }
     }
@@ -187,7 +185,6 @@ void ParseLine(char* line, AnyLinkConfig& cfg) {
     else if (strcmp(key, "key") == 0)  d.hasLinkKey = ParseHex(value, d.linkKey, sizeof(d.linkKey));
     else if (strcmp(key, "ble") == 0)  d.hasBleBond = ParseHex(value, d.bleBond, sizeof(d.bleBond));
 }
-
 } // namespace
 
 bool ResolveAppsDir(void* pluginModule, char* outDir, int outDirSize) {
@@ -300,9 +297,8 @@ bool SaveAnyLinkConfig(const char* appsDir, const AnyLinkConfig& cfg) {
     fprintf(f, "last_device=%s\n", cfg.lastAudioMac);
     for (int i = 0; i < cfg.savedDeviceCount; ++i) {
         const SavedBtDevice& d = cfg.savedDevices[i];
-        fprintf(f, "saved_%d_mac=%s\nsaved_%d_name=%s\nsaved_%d_cod=0x%06X\nsaved_%d_kind=%u\n",
-                i, d.macStr, i, d.name, i, static_cast<unsigned>(d.classOfDevice),
-                i, static_cast<unsigned>(d.kind));
+        fprintf(f, "saved_%d_mac=%s\nsaved_%d_name=%s\nsaved_%d_cod=0x%06X\nsaved_%d_kind=%u\n", i, d.macStr, i, d.name,
+                i, static_cast<unsigned>(d.classOfDevice), i, static_cast<unsigned>(d.kind));
         if (d.hasLinkKey) WriteHex(f, i, "key", d.linkKey, sizeof(d.linkKey));
         if (d.hasBleBond) WriteHex(f, i, "ble", d.bleBond, sizeof(d.bleBond));
     }

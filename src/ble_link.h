@@ -2,8 +2,7 @@
 
 #include "ble_gatt.h"
 
-typedef bool (*BleLinkSendWaitFn)(u16 opcode, const u8* params, u8 paramLen,
-                                  u8* outEvt, u16 outCap, u16* outLen,
+typedef bool (*BleLinkSendWaitFn)(u16 opcode, const u8* params, u8 paramLen, u8* outEvt, u16 outCap, u16* outLen,
                                   unsigned int timeoutMs);
 void BleLink_SetTransport(bool (*sendHciCmd)(u16 opcode, const u8* params, u8 paramLen),
                           BleLinkSendWaitFn sendHciWait = 0);

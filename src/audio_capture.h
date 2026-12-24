@@ -39,5 +39,4 @@ public:
 
     u32 GetBufferedFrames(AudioReaderId reader) const;
     u32 GetBufferedFrames() const;
-
 };

@@ -29,7 +29,6 @@ extern "C" {
 }
 
 namespace {
-
 const DWORD kTitleAurora = 0xF5D10000u;
 const DWORD kTitleXbox1Emulator = 0xFFFE07D2u;
 const DWORD kSaveDelayMs = 800u;
@@ -59,7 +58,7 @@ DWORD NonZero(DWORD ms) { return ms ? ms : 1u; }
 bool  Reached(DWORD now, DWORD when) { return static_cast<LONG>(now - when) >= 0; }
 
 void RequestSave() {
-    InterlockedExchange(&g_saveRequestedMs, static_cast<LONG>(NonZero(AnyLink_NowMs())));
+    g_saveRequestedMs = static_cast<LONG>(NonZero(AnyLink_NowMs()));
 }
 
 void SaveNow() {
@@ -103,8 +102,7 @@ SavedBtDevice& RememberDeviceLocked(const char* mac, const char* name, u32 cod) 
         CopyText(entry.macStr, sizeof(entry.macStr), mac);
         CopyText(entry.name, sizeof(entry.name), mac);
     }
-    memmove(&g_cfg.savedDevices[1], &g_cfg.savedDevices[0],
-            (found - g_cfg.savedDevices) * sizeof(SavedBtDevice));
+    memmove(&g_cfg.savedDevices[1], &g_cfg.savedDevices[0], (found - g_cfg.savedDevices) * sizeof(SavedBtDevice));
     if (name && name[0]) CopyText(entry.name, sizeof(entry.name), name);
     if (cod) {
         entry.classOfDevice = cod;
@@ -215,7 +213,7 @@ void SaveNewPairings() {
 void SaveIfRequested(DWORD now) {
     const DWORD since = static_cast<DWORD>(g_saveRequestedMs);
     if (since && now - since >= kSaveDelayMs) {
-        InterlockedExchange(&g_saveRequestedMs, 0);
+        g_saveRequestedMs = 0;
         SaveNow();
     }
 }
@@ -241,7 +239,7 @@ void TickAutoConnect(DWORD now) {
     if (state == BT_CONN_L2CAP_READY || state == BT_CONN_AVDTP_SIGNALING || state == BT_CONN_A2DP_STREAMING) {
         s_failures = 0;
         s_audioCursor = -1;
-        if (state == BT_CONN_A2DP_STREAMING) InterlockedExchange(&g_audioDisconnectedByUser, 0);
+        if (state == BT_CONN_A2DP_STREAMING) g_audioDisconnectedByUser = 0;
     }
     if ((state != BT_CONN_IDLE && state != BT_CONN_FAILED) || !Reached(now, s_nextMs) ||
         !g_bt.IsBootGuardReady() || !g_bt.IsAdapterReady() || g_bt.IsScanning()) return;
@@ -262,8 +260,7 @@ void TickAutoConnect(DWORD now) {
         bool isAudio[kMaxSavedBtDevices] = { false };
         for (int i = 0; i < cfg.savedDeviceCount; ++i) {
             isAudio[i] = SavedDeviceKind(cfg.savedDevices[i]) < BT_KIND_GAMEPAD;
-            if (s_audioCursor < 0 && isAudio[i] &&
-                _stricmp(cfg.savedDevices[i].macStr, cfg.lastAudioMac) == 0) {
+            if (s_audioCursor < 0 && isAudio[i] && _stricmp(cfg.savedDevices[i].macStr, cfg.lastAudioMac) == 0) {
                 pick = i; // the last used one first, then in turn
             }
         }
@@ -319,21 +316,20 @@ void TickTitle(DWORD now) {
     g_bt.PauseForTitleChange(12000u);
     Xv_SetXbox1ModeEnabled(title == kTitleXbox1Emulator);
     Xv_OnTitleChanged();
-    LogInfo("[TITLE] 0x%08X", static_cast<unsigned>(title));
+    LogInfo("[TITLE] 0x%08X", title);
 }
 
 void TickLog(DWORD now) {
     static DWORD s_nextMs = now;
     if (!Reached(now, s_nextMs)) return;
     s_nextMs = now + 60000u;
-    LogInfo("[BT] alive: ready=%d scanning=%d sound=%d pads=%u ble=%d ble_reports=%u",
-            g_bt.IsAdapterReady(), g_bt.IsScanning(), g_bt.IsStreamActive(),
-            static_cast<unsigned>(BtHid_GetDeviceCount()), BleHogp_IsConnected(),
-            static_cast<unsigned>(BleHogp_GetReportCount()));
+    LogInfo("[BT] alive: ready=%d scanning=%d sound=%d pads=%u ble=%d ble_reports=%u", g_bt.IsAdapterReady(),
+            g_bt.IsScanning(), g_bt.IsStreamActive(), BtHid_GetDeviceCount(), BleHogp_IsConnected(),
+            BleHogp_GetReportCount());
 }
 
 void Shutdown() {
-    InterlockedExchange(&g_ready, 0);
+    g_ready = 0;
     g_audio.Shutdown();
     Xv_Shutdown();
     g_bt.Shutdown();
@@ -374,7 +370,7 @@ void Run(void* module) {
         Xv_Initialize();
         if (!g_audio.Initialize()) LogError("[AUDIO] Sound capture did not start.");
     }
-    InterlockedExchange(&g_ready, 1);
+    g_ready = 1;
     ShowConsoleNotification(L"AnyLink 360 loaded");
 
     const DWORD started = AnyLink_NowMs();
@@ -404,7 +400,7 @@ void Run(void* module) {
             Xv_Tick();
             const DWORD resume = static_cast<DWORD>(g_captureResumeMs);
             if (resume && Reached(now, resume)) {
-                InterlockedExchange(&g_captureResumeMs, 0);
+                g_captureResumeMs = 0;
                 if (!g_audio.IsHookInstalled()) g_audio.Initialize();
             }
         }
@@ -420,7 +416,7 @@ DWORD WINAPI PluginThread(LPVOID module) {
     __try {
         Run(module);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("Stopped by exception 0x%08X.", static_cast<unsigned>(GetExceptionCode()));
+        LogError("Stopped by exception 0x%08X.", GetExceptionCode());
         Shutdown();
         RemoveBootLock(g_appsDir);
         ShowConsoleNotification(L"AnyLink 360 stopped because of an error");
@@ -519,8 +515,8 @@ bool Connect(const char* mac) {
         g_bt.SetSavedDeviceMeta(target.bdAddr, target.name, target.classOfDevice, kind);
     }
     RequestSave();
-    InterlockedExchange(&g_audioDisconnectedByUser, 0);
-    InterlockedExchange(&g_restartAutoConnect, 1);
+    g_audioDisconnectedByUser = 0;
+    g_restartAutoConnect = 1;
     return g_bt.StartConnectDevice(target);
 }
 
@@ -528,7 +524,7 @@ void Disconnect(const char* mac) {
     char active[18];
     g_bt.GetConnectedTargetMac(active, sizeof(active));
     if (_stricmp(active, mac) == 0 && g_bt.GetConnectionState() != BT_CONN_IDLE) {
-        InterlockedExchange(&g_audioDisconnectedByUser, 1);
+        g_audioDisconnectedByUser = 1;
         g_bt.DisconnectActiveDevice();
     } else {
         g_bt.DisconnectControllerByMac(mac);
@@ -549,7 +545,6 @@ void Forget(const char* mac) {
     if (_stricmp(g_cfg.lastAudioMac, mac) == 0) g_cfg.lastAudioMac[0] = '\0';
     RequestSave();
 }
-
 } // namespace
 
 // Exports, called from the Manager's threads. See anylink_ipc.h.
@@ -619,7 +614,7 @@ EXPORT AnyLink_SetVibration(unsigned long percent) {
 EXPORT AnyLink_PrepareExit() {
     if (!g_ready) return 0;
     if (g_saveRequestedMs) {
-        InterlockedExchange(&g_saveRequestedMs, 0);
+        g_saveRequestedMs = 0;
         SaveNow();
     }
     g_bt.PauseAudioForTitleExit(6000u);
@@ -629,7 +624,7 @@ EXPORT AnyLink_PrepareExit() {
     // On XeUnshackle an open sound capture hangs the next title on a black screen.
     if (!g_safeMode) {
         g_audio.Shutdown();
-        InterlockedExchange(&g_captureResumeMs, static_cast<LONG>(NonZero(AnyLink_NowMs() + 6200u)));
+        g_captureResumeMs = static_cast<LONG>(NonZero(AnyLink_NowMs() + 6200u));
     }
     Sleep(250);
 #endif
@@ -640,16 +635,15 @@ extern "C" BOOL WINAPI DllMain(HANDLE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         HANDLE thread = NULL;
         DWORD id = 0;
-        ExCreateThread(&thread, 0x10000, &id, reinterpret_cast<PVOID>(XapiThreadStartup),
-                       PluginThread, module, 0x02);
+        ExCreateThread(&thread, 0x10000, &id, reinterpret_cast<PVOID>(XapiThreadStartup), PluginThread, module, 0x02);
         if (thread) {
             XSetThreadProcessor(thread, 4);
             ResumeThread(thread);
             CloseHandle(thread);
         }
     } else if (reason == DLL_PROCESS_DETACH) {
-        InterlockedExchange(&g_running, 0);
-        InterlockedExchange(&g_ready, 0);
+        g_running = 0;
+        g_ready = 0;
     }
     return TRUE;
 }

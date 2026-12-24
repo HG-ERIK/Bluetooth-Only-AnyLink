@@ -17,7 +17,6 @@ bool BtHciTransport::SendHciCommand(u16 opcode, const u8* params, u8 paramLen) {
         memcpy(&packet[3], params, paramLen);
     }
 
-    
     return true;
 }
 

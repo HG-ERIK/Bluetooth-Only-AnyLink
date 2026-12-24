@@ -24,7 +24,6 @@ typedef LONG (*FnMecUnregister)(PVOID hClient);
 typedef LONG (*FnMecCapture)(PVOID hClient, PVOID pBuffer);
 
 namespace {
-
 __declspec(align(128)) static float g_mecFrame[kAudioInputChannels * kAudioFrameSamples];
 
 static short g_mecMixed[kAudioFrameSamples * 2];
@@ -46,8 +45,6 @@ struct AudioCaptureState {
     volatile LONG maxPeakSeen;
     volatile LONG levelLeft;
     volatile LONG levelRight;
-    volatile LONG loggedFirstFrame;
-    volatile LONG loggedRateStats;
     DWORD         firstFrameTickMs;
 
     volatile LONG probeState;
@@ -185,8 +182,7 @@ static void MecAudioCallback(PVOID /*pContext*/) {
         InterlockedExchange(&g_audio.maxPeakSeen, static_cast<LONG>(framePeak));
     }
 
-    if (AudioCapturePolicy::ShouldWriteCaptureRing(
-            InterlockedCompareExchange(&g_audio.mecActive, 0, 0) != 0)) {
+    if (AudioCapturePolicy::ShouldWriteCaptureRing(InterlockedCompareExchange(&g_audio.mecActive, 0, 0) != 0)) {
         const u32 w = static_cast<u32>(InterlockedCompareExchange(&g_audio.writePos, 0, 0));
         const u32 needed = static_cast<u32>(kAudioFrameSamples * 2);
         u32 idx = w;
@@ -197,13 +193,11 @@ static void MecAudioCallback(PVOID /*pContext*/) {
         __lwsync();
         InterlockedExchange(&g_audio.writePos, static_cast<LONG>(w + needed));
     }
-
     } while (false);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     InterlockedDecrement(&g_audio.inCallback);
 }
-
 }
 
 AudioCapture::AudioCapture() {
@@ -235,8 +229,6 @@ bool AudioCapture::Initialize() {
         g_audio.pMecUnregister = ResolveModuleExport("xboxkrnl.exe", ORD_XAUDIO_MEC_UNREGISTER);
         g_audio.pMecCapture    = ResolveModuleExport("xboxkrnl.exe", ORD_XAUDIO_MEC_CAPTURE);
 
-        
-
         if (!g_audio.pMecRegister || !g_audio.pMecCapture) {
             LogError("[AUDIO] Capture functions not found; sound is disabled.");
             return false;
@@ -250,19 +242,17 @@ bool AudioCapture::Initialize() {
         FnMecRegister fnReg = reinterpret_cast<FnMecRegister>(g_audio.pMecRegister);
         const LONG st = fnReg(&desc, &g_audio.mecHandle);
         if (st < 0 || g_audio.mecHandle == NULL) {
-            LogError("[AUDIO] XAudioRegisterRenderDriverMECClient failed (0x%08X).", static_cast<unsigned>(st));
+            LogError("[AUDIO] XAudioRegisterRenderDriverMECClient failed (0x%08X).", st);
             g_audio.mecHandle = NULL;
             return false;
         }
 
         InterlockedExchange(&g_audio.mecActive, 1);
         InterlockedExchange(&g_audio.capturing, 1);
-        LogInfo("[AUDIO] Capture registered (handle=0x%08X).",
-                reinterpret_cast<unsigned>(g_audio.mecHandle));
+        LogInfo("[AUDIO] Capture registered (handle=0x%08X).", reinterpret_cast<unsigned>(g_audio.mecHandle));
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        LogError("[AUDIO] Exception while starting capture: 0x%08X",
-                 static_cast<unsigned>(GetExceptionCode()));
+        LogError("[AUDIO] Exception while starting capture: 0x%08X", GetExceptionCode());
         return false;
     }
 }
@@ -291,7 +281,6 @@ void AudioCapture::Shutdown() {
         if (wasActive != 0 && hClient != NULL && g_audio.pMecUnregister != NULL) {
             FnMecUnregister fnUnreg = reinterpret_cast<FnMecUnregister>(g_audio.pMecUnregister);
             fnUnreg(hClient);
-            
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -363,8 +352,7 @@ void AudioCapture::GetStats(AudioCaptureStats& outStats) const {
 u32 AudioCapture::GetBufferedFrames(AudioReaderId reader) const {
     if (!AudioCapturePolicy::IsValidReader(static_cast<int>(reader))) return 0u;
     const u32 w = static_cast<u32>(InterlockedCompareExchange(&g_audio.writePos, 0, 0));
-    const u32 r = static_cast<u32>(InterlockedCompareExchange(
-        &g_audio.readPos[static_cast<int>(reader)], 0, 0));
+    const u32 r = static_cast<u32>(InterlockedCompareExchange(&g_audio.readPos[static_cast<int>(reader)], 0, 0));
     return AudioCapturePolicy::BufferedFrames(w, r, kAudioRingSafeShorts);
 }
 

@@ -21,10 +21,7 @@ struct AudioDriftPolicy {
         return AUDIO_DRIFT_Q16_ONE;
     }
 
-    static uint32_t DriftStepQ16(int targetSampleRate,
-                                 uint32_t buffered,
-                                 uint32_t softMark,
-                                 uint32_t hardMark) {
+    static uint32_t DriftStepQ16(int targetSampleRate, uint32_t buffered, uint32_t softMark, uint32_t hardMark) {
         const uint32_t base = BaseStepQ16(targetSampleRate);
         if (buffered <= softMark || buffered > hardMark || hardMark <= softMark) {
             return base;
@@ -33,8 +30,7 @@ struct AudioDriftPolicy {
         const uint32_t span = hardMark - softMark;
         const uint32_t range = AUDIO_DRIFT_MAX_DELTA_Q16 - AUDIO_DRIFT_MIN_DELTA_Q16;
         uint32_t delta = AUDIO_DRIFT_MIN_DELTA_Q16 +
-            static_cast<uint32_t>((static_cast<uint64_t>(over) * static_cast<uint64_t>(range)) /
-                                  static_cast<uint64_t>(span));
+            static_cast<uint32_t>((static_cast<uint64_t>(over) * static_cast<uint64_t>(range)) / static_cast<uint64_t>(span));
         if (delta > AUDIO_DRIFT_MAX_DELTA_Q16) delta = AUDIO_DRIFT_MAX_DELTA_Q16;
         return base + delta;
     }
@@ -46,14 +42,8 @@ struct AudioDriftPolicy {
         return static_cast<int>(lastPhase >> 16) + 1;
     }
 
-    static int ResampleLinearQ16(const short* inStereo,
-                                 int inFrames,
-                                 short* dstOut,
-                                 int maxOutFrames,
-                                 uint32_t stepQ16,
-                                 uint32_t& ioPhaseQ16,
-                                 short& ioPrevL,
-                                 short& ioPrevR) {
+    static int ResampleLinearQ16(const short* inStereo, int inFrames, short* dstOut, int maxOutFrames, uint32_t stepQ16,
+                                 uint32_t& ioPhaseQ16, short& ioPrevL, short& ioPrevR) {
         if (!inStereo || !dstOut || inFrames <= 0 || maxOutFrames <= 0 || stepQ16 == 0u) {
             return 0;
         }
