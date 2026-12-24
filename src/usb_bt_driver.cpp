@@ -16,7 +16,6 @@
 #include "bt_chipset.h"
 #include "bt_scan_policy.h"
 #include "bt_node_verify.h"
-#include "bt_boot_guard.h"
 #include "bt_usbd_state.h"
 #include "bt_recover_policy.h"
 #include "audio_drift_policy.h"
@@ -1775,13 +1774,7 @@ static void BuildIfInfoFromAdapter(HciUsbIfInfo* out) {
     out->bulkOutMaxPkt = g_drv.adapterInfo.bulkOutMaxPkt;
 }
 
-static void OpenHciEndpointsAndStart(void* device, const HciUsbIfInfo& info) {
-    if (!device || !info.hasIntrIn || info.intrInAddr == 0u) {
-        g_drv.lastUsbError = static_cast<LONG>(0xE0010003L);
-        g_drv.stage = USB_STAGE_ERROR;
-        g_drv.errorLogPending = 1;
-        return;
-    }
+static void StoreInterface(const HciUsbIfInfo& info) {
     g_drv.adapterInfo.matchedInterface = info.interfaceNumber;
     g_drv.adapterInfo.matchedAltSetting = info.alternateSetting;
     g_drv.adapterInfo.matchedBy = info.matchedBy;
@@ -1794,6 +1787,16 @@ static void OpenHciEndpointsAndStart(void* device, const HciUsbIfInfo& info) {
     g_drv.adapterInfo.hasBulkOut = (info.hasBulkOut != 0u);
     g_drv.adapterInfo.bulkOutAddr = info.bulkOutAddr;
     g_drv.adapterInfo.bulkOutMaxPkt = info.bulkOutMaxPkt;
+}
+
+static void OpenHciEndpointsAndStart(void* device, const HciUsbIfInfo& info) {
+    if (!device || !info.hasIntrIn || info.intrInAddr == 0u) {
+        g_drv.lastUsbError = static_cast<LONG>(0xE0010003L);
+        g_drv.stage = USB_STAGE_ERROR;
+        g_drv.errorLogPending = 1;
+        return;
+    }
+    StoreInterface(info);
 
     NTSTATUS st = g_drv.p_OpenEndpoint(device, USB_EP_TYPE_INTERRUPT, g_drv.adapterInfo.intrInAddr,
                                        g_drv.adapterInfo.intrInMaxPkt, g_drv.adapterInfo.intrInInterval,
@@ -1923,18 +1926,7 @@ static LONG OnControlCompleteCb(void* trb, LONG status) {
                     DrainBtUsbdCallsFromDpc();
                     return 0;
                 }
-                g_drv.adapterInfo.matchedInterface = info.interfaceNumber;
-                g_drv.adapterInfo.matchedAltSetting = info.alternateSetting;
-                g_drv.adapterInfo.matchedBy = info.matchedBy;
-                g_drv.adapterInfo.intrInAddr = info.intrInAddr;
-                g_drv.adapterInfo.intrInMaxPkt = info.intrInMaxPkt ? info.intrInMaxPkt : 16u;
-                g_drv.adapterInfo.intrInInterval = info.intrInInterval ? info.intrInInterval : 1u;
-                g_drv.adapterInfo.hasBulkIn = (info.hasBulkIn != 0u);
-                g_drv.adapterInfo.bulkInAddr = info.bulkInAddr;
-                g_drv.adapterInfo.bulkInMaxPkt = info.bulkInMaxPkt;
-                g_drv.adapterInfo.hasBulkOut = (info.hasBulkOut != 0u);
-                g_drv.adapterInfo.bulkOutAddr = info.bulkOutAddr;
-                g_drv.adapterInfo.bulkOutMaxPkt = info.bulkOutMaxPkt;
+                StoreInterface(info);
                 g_drv.matchedIfClass = info.interfaceClass;
                 g_drv.matchedIfSubClass = info.interfaceSubClass;
                 g_drv.matchedIfProtocol = info.interfaceProtocol;
@@ -5810,7 +5802,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                             g_drv.a2dpPrebufPending = false;
                         }
                     }
-                    const bool useSilence = A2dpTitleTransitionPolicy::UseSilenceSbc(inTitlePause) || prebufSilence;
+                    const bool useSilence = inTitlePause || prebufSilence;
 
                     const int negRate    = g_drv.btStack.GetNegotiatedSampleRate();
                     const u16 maxAcl     = g_drv.btStack.GetMaxAclDataLen();
@@ -5947,7 +5939,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                         }
 
                         if (txPayload != NULL && txBytes > 0 && encodedFrames > 0) {
-                            u32 pcmSamples = A2dpTitleTransitionPolicy::PacketTimestampDelta(static_cast<uint32_t>(encodedFrames));
+                            u32 pcmSamples = static_cast<u32>(encodedFrames) * A2DP_SBC_SAMPLES_PER_FRAME;
                             const LONGLONG tUsb0 = GetPerfNow();
                             bool txOk = g_drv.btStack.SendA2dpMediaPacket(txPayload, txBytes,
                                     static_cast<u8>(encodedFrames), pcmSamples);
@@ -6131,7 +6123,7 @@ bool UsbBtDriver::Initialize() {
         g_drv.aclTxLockInit = true;
 
         const DWORD bootTick = AnyLink_NowMs();
-        const bool coldBoot = (bootTick < static_cast<DWORD>(ANYLINK_COLD_BOOT_WINDOW_MS));
+        const bool coldBoot = (bootTick < 120000u);
         const bool bootGuardOn = (m_bootGuardEnabled && coldBoot);
         g_drv.bootGuardEnabled = bootGuardOn ? 1 : 0;
         if (bootGuardOn) {
@@ -6577,7 +6569,7 @@ void UsbdDpc_RemoveComplete(void* dev) {
     PostBtUsbdCall(BT_USBD_OP_REMOVE_COMPLETE_RAW, dev, NULL, BT_USBD_TAG_NONE);
 }
 
-long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp) {
+static long OpenOnDpc(u32 op, void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval, u32* outEp) {
     if (outEp) *outEp = 0u;
     if (!dev || !outEp) return static_cast<long>(STATUS_UNSUCCESSFUL);
     BtUsbdRequest* request = NULL;
@@ -6589,9 +6581,13 @@ long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp) {
     }
     if (!request) return static_cast<long>(STATUS_UNSUCCESSFUL);
     request->epHandleOut = 0u;
-    request->result = STATUS_UNSUCCESSFUL;
+    request->epType      = epType;
+    request->epAddr      = epAddr;
+    request->epMaxPkt    = maxPkt;
+    request->epInterval  = interval;
+    request->result      = STATUS_UNSUCCESSFUL;
     request->state = BT_USBD_REQUEST_QUEUED;
-    if (!PostBtUsbdCall(BT_USBD_OP_OPEN_DEFAULT_RAW, dev, NULL, BT_USBD_TAG_NONE, request)) {
+    if (!PostBtUsbdCall(op, dev, NULL, BT_USBD_TAG_NONE, request)) {
         request->refs = 0;
         return static_cast<long>(STATUS_UNSUCCESSFUL);
     }
@@ -6614,45 +6610,12 @@ long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp) {
     return static_cast<long>(res);
 }
 
+long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp) {
+    return OpenOnDpc(BT_USBD_OP_OPEN_DEFAULT_RAW, dev, 0, 0, 0, 0, outEp);
+}
+
 long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval, u32* outEp) {
-    if (outEp) *outEp = 0u;
-    if (!dev || !outEp) return static_cast<long>(STATUS_UNSUCCESSFUL);
-    BtUsbdRequest* request = NULL;
-    for (u32 i = 0; i < ARRAYSIZE(g_btUsbdRequests); ++i) {
-        if (InterlockedCompareExchange(&g_btUsbdRequests[i].refs, 2, 0) == 0) {
-            request = &g_btUsbdRequests[i];
-            break;
-        }
-    }
-    if (!request) return static_cast<long>(STATUS_UNSUCCESSFUL);
-    request->epHandleOut = 0u;
-    request->epType      = epType;
-    request->epAddr      = epAddr;
-    request->epMaxPkt    = maxPkt;
-    request->epInterval  = interval;
-    request->result      = STATUS_UNSUCCESSFUL;
-    request->state = BT_USBD_REQUEST_QUEUED;
-    if (!PostBtUsbdCall(BT_USBD_OP_OPEN_EP_RAW, dev, NULL, BT_USBD_TAG_NONE, request)) {
-        request->refs = 0;
-        return static_cast<long>(STATUS_UNSUCCESSFUL);
-    }
-    const DWORD start = AnyLink_NowMs();
-    LONG state;
-    while ((state = request->state) != BT_USBD_REQUEST_DONE) {
-        if (AnyLink_NowMs() - start >= 1000u) {
-            state = InterlockedCompareExchange(&request->state, BT_USBD_REQUEST_DISCARDED, BT_USBD_REQUEST_QUEUED);
-            if (state != BT_USBD_REQUEST_RUNNING) break;
-        }
-        Sleep(5);
-    }
-    NTSTATUS res = STATUS_UNSUCCESSFUL;
-    if (state == BT_USBD_REQUEST_DONE) {
-        __lwsync();
-        res = request->result;
-        *outEp = request->epHandleOut;
-    }
-    InterlockedDecrement(&request->refs);
-    return static_cast<long>(res);
+    return OpenOnDpc(BT_USBD_OP_OPEN_EP_RAW, dev, epType, epAddr, maxPkt, interval, outEp);
 }
 
 void UsbdDpc_DrainFromDpc() {

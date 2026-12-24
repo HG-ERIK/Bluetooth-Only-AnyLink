@@ -934,6 +934,44 @@ void ApplyDpadBits(bool up, bool down, bool left, bool right, u16& buttons, u8& 
     else if (left)          hat = 6;
 }
 
+enum Btn { NONE, A, B, X, Y, LB, RB, LT, RT, BACK, START, LS, RS, PS, HOME, TOUCH, CAPT };
+static const struct { u16 button; u32 raw; } kBtn[] = {
+    {0, 0}, {kPadA, RAW_CROSS}, {kPadB, RAW_CIRCLE}, {kPadX, RAW_SQUARE}, {kPadY, RAW_TRIANGLE},
+    {kPadLB, RAW_L1}, {kPadRB, RAW_R1}, {0, RAW_L2}, {0, RAW_R2}, {kPadBack, RAW_SELECT}, {kPadStart, RAW_START},
+    {kPadLThumb, RAW_L3}, {kPadRThumb, RAW_R3}, {kPadGuide, RAW_PS}, {kPadGuide, RAW_HOME}, {0, RAW_TOUCH}, {0, RAW_CAPTURE}
+};
+
+// One byte of a report: which button each bit is, lowest bit first
+void MapButtons8(u8 bits, u16& buttons, u32& raw, Btn b0, Btn b1, Btn b2, Btn b3, Btn b4, Btn b5, Btn b6, Btn b7) {
+    const Btn map[8] = {b0, b1, b2, b3, b4, b5, b6, b7};
+    for (int i = 0; i < 8; ++i) {
+        if (bits & (1u << i)) {
+            buttons |= kBtn[map[i]].button;
+            raw |= kBtn[map[i]].raw;
+        }
+    }
+}
+
+bool FillPad(HidPadState& pad, u16 buttons, u32 raw, u8 hat, u8 lt, u8 rt,
+             short lx, short ly, short rx, short ry, u8 battery = 0xFF) {
+    memset(&pad, 0, sizeof(pad));
+    pad.buttons = buttons;
+    pad.rawButtons = raw;
+    pad.hat = hat;
+    pad.leftTrigger = lt;
+    pad.rightTrigger = rt;
+    pad.leftX = lx;
+    pad.leftY = ly;
+    pad.rightX = rx;
+    pad.rightY = ry;
+    pad.battery = battery;
+    pad.valid = 1;
+    return true;
+}
+
+u16 ReadU16(const u8* p) { return static_cast<u16>(p[0] | (p[1] << 8)); }
+short ReadS16(const u8* p) { return static_cast<short>(ReadU16(p)); }
+
 bool DecodePs3(const u8* data, u16 dataLen, HidPadState& pad) {
     if (dataLen < 10) return false;
 
@@ -943,24 +981,14 @@ bool DecodePs3(const u8* data, u16 dataLen, HidPadState& pad) {
     u16 buttons = 0;
     u32 raw = 0;
 
-    if (b0 & 0x01u) { buttons |= kPadBack;   raw |= RAW_SELECT; }
-    if (b0 & 0x02u) { buttons |= kPadLThumb; raw |= RAW_L3; }
-    if (b0 & 0x04u) { buttons |= kPadRThumb; raw |= RAW_R3; }
-    if (b0 & 0x08u) { buttons |= kPadStart;  raw |= RAW_START; }
+    MapButtons8(b0, buttons, raw, BACK, LS, RS, START, NONE, NONE, NONE, NONE);
 
     u8 hat = 0xFF;
     ApplyDpadBits((b0 & 0x10u) != 0, (b0 & 0x40u) != 0, (b0 & 0x80u) != 0, (b0 & 0x20u) != 0, buttons, hat);
 
     u8 lt = 0;
     u8 rt = 0;
-    if (b1 & 0x01u) { raw |= RAW_L2; }
-    if (b1 & 0x02u) { raw |= RAW_R2; }
-    if (b1 & 0x04u) { buttons |= kPadLB; raw |= RAW_L1; }
-    if (b1 & 0x08u) { buttons |= kPadRB; raw |= RAW_R1; }
-    if (b1 & 0x10u) { buttons |= kPadY;  raw |= RAW_TRIANGLE; }
-    if (b1 & 0x20u) { buttons |= kPadB;  raw |= RAW_CIRCLE; }
-    if (b1 & 0x40u) { buttons |= kPadA;  raw |= RAW_CROSS; }
-    if (b1 & 0x80u) { buttons |= kPadX;  raw |= RAW_SQUARE; }
+    MapButtons8(b1, buttons, raw, LT, RT, LB, RB, Y, B, A, X);
 
     if (dataLen >= 19) {
         lt = data[17];
@@ -970,159 +998,46 @@ bool DecodePs3(const u8* data, u16 dataLen, HidPadState& pad) {
     if ((b1 & 0x02u) && rt == 0) rt = 255;
     if (b2 & 0x01u) { buttons |= kPadGuide; raw |= RAW_PS; }
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX = ScaleByteAxis(data[5]);
-    pad.leftY = InvertAxis(ScaleByteAxis(data[6]));
-    pad.rightX = ScaleByteAxis(data[7]);
-    pad.rightY = InvertAxis(ScaleByteAxis(data[8]));
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, raw, hat, lt, rt,
+                   ScaleByteAxis(data[5]), InvertAxis(ScaleByteAxis(data[6])), ScaleByteAxis(data[7]), InvertAxis(ScaleByteAxis(data[8])));
+}
+
+// The DualShock 4 and the DualSense send the same bytes in a different order
+bool DecodeSony(const u8* sticks, const u8* btn, u8 lt, u8 rt, u8 battery, u8 hatBase, HidPadState& pad) {
+    u16 buttons = 0;
+    u32 raw = 0;
+    u8 hat = 0xFF;
+    const int dir = (btn[0] & 0x0F) - (hatBase ? 1 : 0);
+    ApplyDpadState(dir >= 0 && dir <= 7 ? dir : -1, buttons, hat);
+    MapButtons8(btn[0], buttons, raw, NONE, NONE, NONE, NONE, X, A, B, Y);
+    MapButtons8(btn[1], buttons, raw, LB, RB, LT, RT, BACK, START, LS, RS);
+    MapButtons8(btn[2], buttons, raw, PS, TOUCH, NONE, NONE, NONE, NONE, NONE, NONE);
+    if ((btn[1] & 0x04u) && lt == 0) lt = 255;
+    if ((btn[1] & 0x08u) && rt == 0) rt = 255;
+    return FillPad(pad, buttons, raw, hat, lt, rt, ScaleByteAxis(sticks[0]), InvertAxis(ScaleByteAxis(sticks[1])),
+                   ScaleByteAxis(sticks[2]), InvertAxis(ScaleByteAxis(sticks[3])), battery);
 }
 
 bool DecodePs4(const u8* data, u16 dataLen, u8 rid, HidPadState& pad, u8 hatBase) {
-    int base = -1;
-    if (rid == 0x01u) base = 0;
-    else if (rid == 0x11u) base = 2;
-    else return false;
-    if (dataLen < static_cast<u16>(base + 9)) return false;
-
-    const u8 b0 = data[base + 4];
-    const u8 b1 = data[base + 5];
-    const u8 b2 = data[base + 6];
-
-    u16 buttons = 0;
-    u32 raw = 0;
-    u8 hat = 0xFF;
-    const u8 dp = static_cast<u8>(b0 & 0x0Fu);
-    int dpDir = -1;
-    if (hatBase) {
-        if (dp >= 1u && dp <= 8u) dpDir = static_cast<int>(dp - 1u);
-    } else {
-        if (dp <= 7u) dpDir = static_cast<int>(dp);
+    if (rid != 0x01u && rid != 0x11u) return false;
+    const u8* d = rid == 0x01u ? data : data + 2;
+    if (dataLen < d - data + 9) return false;
+    u8 battery = 0xFF;
+    if (dataLen >= d - data + 30) {
+        const u8 level = d[29] & 0x0Fu;
+        battery = level > 10u ? 100u : static_cast<u8>(level * 10u);
     }
-    ApplyDpadState(dpDir, buttons, hat);
-
-    if (b0 & 0x10u) { buttons |= kPadX; raw |= RAW_SQUARE; }
-    if (b0 & 0x20u) { buttons |= kPadA; raw |= RAW_CROSS; }
-    if (b0 & 0x40u) { buttons |= kPadB; raw |= RAW_CIRCLE; }
-    if (b0 & 0x80u) { buttons |= kPadY; raw |= RAW_TRIANGLE; }
-
-    if (b1 & 0x01u) { buttons |= kPadLB;     raw |= RAW_L1; }
-    if (b1 & 0x02u) { buttons |= kPadRB;     raw |= RAW_R1; }
-    if (b1 & 0x04u) { raw |= RAW_L2; }
-    if (b1 & 0x08u) { raw |= RAW_R2; }
-    if (b1 & 0x10u) { buttons |= kPadBack;   raw |= RAW_SELECT; }
-    if (b1 & 0x20u) { buttons |= kPadStart;  raw |= RAW_START; }
-    if (b1 & 0x40u) { buttons |= kPadLThumb; raw |= RAW_L3; }
-    if (b1 & 0x80u) { buttons |= kPadRThumb; raw |= RAW_R3; }
-
-    if (b2 & 0x01u) { buttons |= kPadGuide; raw |= RAW_PS; }
-    if (b2 & 0x02u) raw |= RAW_TOUCH;
-
-    u8 lt = data[base + 7];
-    u8 rt = data[base + 8];
-    if ((b1 & 0x04u) && lt == 0) lt = 255;
-    if ((b1 & 0x08u) && rt == 0) rt = 255;
-
-    u8 batt = 0xFF;
-    if (rid == 0x01u && dataLen >= 30u) {
-        const u8 lvl = static_cast<u8>(data[29] & 0x0Fu);
-        batt = (lvl > 10u) ? 100u : static_cast<u8>(lvl * 10u);
-    } else if (rid == 0x11u && dataLen >= 32u) {
-        const u8 lvl = static_cast<u8>(data[31] & 0x0Fu);
-        batt = (lvl > 10u) ? 100u : static_cast<u8>(lvl * 10u);
-    }
-
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX = ScaleByteAxis(data[base + 0]);
-    pad.leftY = InvertAxis(ScaleByteAxis(data[base + 1]));
-    pad.rightX = ScaleByteAxis(data[base + 2]);
-    pad.rightY = InvertAxis(ScaleByteAxis(data[base + 3]));
-    pad.hat = hat;
-    pad.battery = batt;
-    pad.valid = 1;
-    return true;
+    return DecodeSony(d, d + 4, d[7], d[8], battery, hatBase, pad);
 }
 
 bool DecodePs5(const u8* data, u16 dataLen, u8 rid, HidPadState& pad, u8 hatBase) {
-    if (rid == 0x01u && dataLen == 9u) {
-        return DecodePs4(data, dataLen, 0x01u, pad, hatBase);
-    }
-    int base = -1;
-    if (rid == 0x01u) base = 0;
-    else if (rid == 0x31u) base = 1;
-    else return false;
-    if (dataLen < static_cast<u16>(base + 10)) return false;
-
-    const u8 b0 = data[base + 7];
-    const u8 b1 = data[base + 8];
-    const u8 b2 = data[base + 9];
-
-    u16 buttons = 0;
-    u32 raw = 0;
-    u8 hat = 0xFF;
-    const u8 dp = static_cast<u8>(b0 & 0x0Fu);
-    int dpDir = -1;
-    if (hatBase) {
-        if (dp >= 1u && dp <= 8u) dpDir = static_cast<int>(dp - 1u);
-    } else {
-        if (dp <= 7u) dpDir = static_cast<int>(dp);
-    }
-    ApplyDpadState(dpDir, buttons, hat);
-
-    if (b0 & 0x10u) { buttons |= kPadX; raw |= RAW_SQUARE; }
-    if (b0 & 0x20u) { buttons |= kPadA; raw |= RAW_CROSS; }
-    if (b0 & 0x40u) { buttons |= kPadB; raw |= RAW_CIRCLE; }
-    if (b0 & 0x80u) { buttons |= kPadY; raw |= RAW_TRIANGLE; }
-
-    if (b1 & 0x01u) { buttons |= kPadLB;     raw |= RAW_L1; }
-    if (b1 & 0x02u) { buttons |= kPadRB;     raw |= RAW_R1; }
-    if (b1 & 0x04u) { raw |= RAW_L2; }
-    if (b1 & 0x08u) { raw |= RAW_R2; }
-    if (b1 & 0x10u) { buttons |= kPadBack;   raw |= RAW_SELECT; }
-    if (b1 & 0x20u) { buttons |= kPadStart;  raw |= RAW_START; }
-    if (b1 & 0x40u) { buttons |= kPadLThumb; raw |= RAW_L3; }
-    if (b1 & 0x80u) { buttons |= kPadRThumb; raw |= RAW_R3; }
-
-    if (b2 & 0x01u) { buttons |= kPadGuide; raw |= RAW_PS; }
-    if (b2 & 0x02u) raw |= RAW_TOUCH;
-
-    u8 lt = data[base + 4];
-    u8 rt = data[base + 5];
-    if ((b1 & 0x04u) && lt == 0) lt = 255;
-    if ((b1 & 0x08u) && rt == 0) rt = 255;
-
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX = ScaleByteAxis(data[base + 0]);
-    pad.leftY = InvertAxis(ScaleByteAxis(data[base + 1]));
-    pad.rightX = ScaleByteAxis(data[base + 2]);
-    pad.rightY = InvertAxis(ScaleByteAxis(data[base + 3]));
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    if (rid == 0x01u && dataLen == 9u) return DecodePs4(data, dataLen, rid, pad, hatBase);
+    if (rid != 0x01u && rid != 0x31u) return false;
+    const u8* d = rid == 0x01u ? data : data + 1;
+    if (dataLen < d - data + 10) return false;
+    return DecodeSony(d, d + 7, d[4], d[5], 0xFF, hatBase, pad);
 }
 
-static u16 SteamReadLe16(const u8* p) {
-    return static_cast<u16>(static_cast<u16>(p[0]) | (static_cast<u16>(p[1]) << 8));
-}
-static short SteamReadS16(const u8* p) {
-    return static_cast<short>(SteamReadLe16(p));
-}
 static u8 SteamTrigger16(u16 full, u8 byteVal) {
     if (full != 0u) {
         int v = static_cast<int>(full) >> 7;
@@ -1183,17 +1098,17 @@ bool DecodeSteamController(const u8* report, u16 len, HidPadState& pad) {
     short lx = 0, ly = 0;
     const bool leftAxesArePad = (b & 0x00080000u) != 0u;
     if (!leftAxesArePad) {
-        lx = SteamReadS16(report + 16);
-        ly = static_cast<short>(-SteamReadS16(report + 18));
+        lx = ReadS16(report + 16);
+        ly = static_cast<short>(-ReadS16(report + 18));
     }
 
-    short rx = SteamReadS16(report + 20);
-    short ry = static_cast<short>(-SteamReadS16(report + 22));
+    short rx = ReadS16(report + 20);
+    short ry = static_cast<short>(-ReadS16(report + 22));
     rx = SteamSmoothAxis(static_cast<int>(rx), 1400);
     ry = SteamSmoothAxis(static_cast<int>(ry), 1400);
 
-    const u16 ltFull = SteamReadLe16(report + 24);
-    const u16 rtFull = SteamReadLe16(report + 26);
+    const u16 ltFull = ReadU16(report + 24);
+    const u16 rtFull = ReadU16(report + 26);
 
     memset(&pad, 0, sizeof(pad));
     pad.buttons      = buttons;
@@ -1220,19 +1135,9 @@ bool DecodeSwitchPro(const u8* data, u16 dataLen, HidPadState& pad) {
 
     u16 buttons = 0;
     u32 raw = 0;
-    if (b1 & 0x01u) { buttons |= kPadX;  raw |= RAW_SQUARE; }
-    if (b1 & 0x02u) { buttons |= kPadY;  raw |= RAW_TRIANGLE; }
-    if (b1 & 0x04u) { buttons |= kPadA;  raw |= RAW_CROSS; }
-    if (b1 & 0x08u) { buttons |= kPadB;  raw |= RAW_CIRCLE; }
-    if (b1 & 0x40u) { buttons |= kPadRB; raw |= RAW_R1; }
-    if (b1 & 0x80u) { raw |= RAW_R2; }
+    MapButtons8(b1, buttons, raw, X, Y, A, B, NONE, NONE, RB, RT);
 
-    if (b2 & 0x01u) { buttons |= kPadBack;   raw |= RAW_SELECT; }
-    if (b2 & 0x02u) { buttons |= kPadStart;  raw |= RAW_START; }
-    if (b2 & 0x04u) { buttons |= kPadRThumb; raw |= RAW_R3; }
-    if (b2 & 0x08u) { buttons |= kPadLThumb; raw |= RAW_L3; }
-    if (b2 & 0x10u) { buttons |= kPadGuide; raw |= RAW_HOME; }
-    if (b2 & 0x20u) raw |= RAW_CAPTURE;
+    MapButtons8(b2, buttons, raw, BACK, START, RS, LS, HOME, CAPT, NONE, NONE);
 
     if (b3 & 0x40u) { buttons |= kPadLB; raw |= RAW_L1; }
     u8 lt = 0;
@@ -1254,19 +1159,8 @@ bool DecodeSwitchPro(const u8* data, u16 dataLen, HidPadState& pad) {
         if (pb) buttons |= kPadA;
     }
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = lt;
-    pad.rightTrigger = (b1 & 0x80u) ? 255u : 0u;
-    pad.leftX = ScaleSwitch12BitAxis(lx);
-    pad.leftY = ScaleSwitch12BitAxis(ly);
-    pad.rightX = ScaleSwitch12BitAxis(rx);
-    pad.rightY = ScaleSwitch12BitAxis(ry);
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, raw, hat, lt, (b1 & 0x80u) ? 255u : 0u,
+                   ScaleSwitch12BitAxis(lx), ScaleSwitch12BitAxis(ly), ScaleSwitch12BitAxis(rx), ScaleSwitch12BitAxis(ry));
 }
 
 bool DecodeGameCube(const u8* data, u16 dataLen, HidPadState& pad) {
@@ -1288,37 +1182,20 @@ bool DecodeGameCube(const u8* data, u16 dataLen, HidPadState& pad) {
 
     u16 buttons = 0;
     u32 raw = 0;
-    if (b1 & 0x01u) { buttons |= kPadA; raw |= RAW_CROSS; }
-    if (b1 & 0x02u) { buttons |= kPadX; raw |= RAW_SQUARE; }
-    if (b1 & 0x04u) { buttons |= kPadB; raw |= RAW_CIRCLE; }
-    if (b1 & 0x08u) { buttons |= kPadY; raw |= RAW_TRIANGLE; }
+    MapButtons8(b1, buttons, raw, A, X, B, Y, NONE, NONE, NONE, NONE);
 
     u8 hat = 0xFF;
     ApplyDpadBits((b1 & 0x80u) != 0, (b1 & 0x40u) != 0, (b1 & 0x10u) != 0, (b1 & 0x20u) != 0, buttons, hat);
 
-    if (b2 & 0x01u) { buttons |= kPadStart; raw |= RAW_START; }
-    if (b2 & 0x02u) { buttons |= kPadRB;    raw |= RAW_R1; }
-    if (b2 & 0x04u) { raw |= RAW_R2; }
-    if (b2 & 0x08u) { raw |= RAW_L2; }
+    MapButtons8(b2, buttons, raw, START, RB, RT, LT, NONE, NONE, NONE, NONE);
 
     u8 lt = data[portOff + 7];
     u8 rt = data[portOff + 8];
     if ((b2 & 0x08u) && lt < 200u) lt = 255u;
     if ((b2 & 0x04u) && rt < 200u) rt = 255u;
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX = ScaleByteAxis(data[portOff + 3]);
-    pad.leftY = ScaleByteAxis(data[portOff + 4]);
-    pad.rightX = ScaleByteAxis(data[portOff + 5]);
-    pad.rightY = ScaleByteAxis(data[portOff + 6]);
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, raw, hat, lt, rt,
+                   ScaleByteAxis(data[portOff + 3]), ScaleByteAxis(data[portOff + 4]), ScaleByteAxis(data[portOff + 5]), ScaleByteAxis(data[portOff + 6]));
 }
 
 bool DecodeXInput(const u8* report, u16 len, HidPadState& pad) {
@@ -1341,19 +1218,8 @@ bool DecodeXInput(const u8* report, u16 len, HidPadState& pad) {
     u8 hat = 0xFF;
     ApplyDpadBits(up, down, left, right, dummy, hat);
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = wButtons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = report[4];
-    pad.rightTrigger = report[5];
-    pad.leftX  = static_cast<short>(static_cast<u16>(report[6])  | (static_cast<u16>(report[7])  << 8));
-    pad.leftY  = static_cast<short>(static_cast<u16>(report[8])  | (static_cast<u16>(report[9])  << 8));
-    pad.rightX = static_cast<short>(static_cast<u16>(report[10]) | (static_cast<u16>(report[11]) << 8));
-    pad.rightY = static_cast<short>(static_cast<u16>(report[12]) | (static_cast<u16>(report[13]) << 8));
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, wButtons, raw, hat, report[4], report[5],
+                   static_cast<short>(static_cast<u16>(report[6])  | (static_cast<u16>(report[7])  << 8)), static_cast<short>(static_cast<u16>(report[8])  | (static_cast<u16>(report[9])  << 8)), ReadS16(report + 10), ReadS16(report + 12));
 }
 
 static bool DecodeFlydigiV2MagicInternal(const u8* report, u16 len, HidPadState& pad) {
@@ -1382,16 +1248,8 @@ static bool DecodeFlydigiV2MagicInternal(const u8* report, u16 len, HidPadState&
     }
     if (hat != 0xFFu) ApplyDpadState(hat, buttons, hat);
 
-    if (r[11] & 0x10u) { buttons |= kPadA;      raw |= RAW_CROSS; }
-    if (r[11] & 0x20u) { buttons |= kPadB;      raw |= RAW_CIRCLE; }
-    if (r[11] & 0x40u) { buttons |= kPadBack;   raw |= RAW_SELECT; }
-    if (r[11] & 0x80u) { buttons |= kPadX;      raw |= RAW_SQUARE; }
-    if (r[12] & 0x01u) { buttons |= kPadY;      raw |= RAW_TRIANGLE; }
-    if (r[12] & 0x02u) { buttons |= kPadStart;  raw |= RAW_START; }
-    if (r[12] & 0x04u) { buttons |= kPadLB;     raw |= RAW_L1; }
-    if (r[12] & 0x08u) { buttons |= kPadRB;     raw |= RAW_R1; }
-    if (r[12] & 0x40u) { buttons |= kPadLThumb; raw |= RAW_L3; }
-    if (r[12] & 0x80u) { buttons |= kPadRThumb; raw |= RAW_R3; }
+    MapButtons8(r[11], buttons, raw, NONE, NONE, NONE, NONE, A, B, BACK, X);
+    MapButtons8(r[12], buttons, raw, Y, START, LB, RB, NONE, NONE, LS, RS);
     if (r[14] & 0x08u) { buttons |= kPadGuide;  raw |= RAW_HOME; }
 
     if (r[13] & 0x04u) raw |= (1u << 20);
@@ -1401,10 +1259,10 @@ static bool DecodeFlydigiV2MagicInternal(const u8* report, u16 len, HidPadState&
     if (r[13] & 0x01u) raw |= (1u << 24);
     if (r[13] & 0x02u) raw |= (1u << 25);
 
-    const short lx = static_cast<short>(static_cast<u16>(r[3]) | (static_cast<u16>(r[4]) << 8));
-    const short lyRaw = static_cast<short>(static_cast<u16>(r[5]) | (static_cast<u16>(r[6]) << 8));
-    const short rx = static_cast<short>(static_cast<u16>(r[7]) | (static_cast<u16>(r[8]) << 8));
-    const short ryRaw = static_cast<short>(static_cast<u16>(r[9]) | (static_cast<u16>(r[10]) << 8));
+    const short lx = ReadS16(r + 3);
+    const short lyRaw = ReadS16(r + 5);
+    const short rx = ReadS16(r + 7);
+    const short ryRaw = ReadS16(r + 9);
     const short ly = InvertAxis(lyRaw);
     const short ry = InvertAxis(ryRaw);
     const u8 lt = r[15];
@@ -1412,19 +1270,8 @@ static bool DecodeFlydigiV2MagicInternal(const u8* report, u16 len, HidPadState&
     if (lt > 32u) raw |= RAW_L2;
     if (rt > 32u) raw |= RAW_R2;
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX = lx;
-    pad.leftY = ly;
-    pad.rightX = rx;
-    pad.rightY = ry;
-    pad.hat = hat;
-    pad.battery = 0xFFu;
-    pad.valid = 1u;
-    return true;
+    return FillPad(pad, buttons, raw, hat, lt, rt,
+                   lx, ly, rx, ry);
 }
 
 static bool DecodeFlydigiV2Internal(const u8* report, u16 len, HidPadState& pad) {
@@ -1453,8 +1300,8 @@ static bool DecodeFlydigiV2Internal(const u8* report, u16 len, HidPadState& pad)
 
     const short lx = static_cast<short>(static_cast<u16>(r[6])  | (static_cast<u16>(r[7])  << 8));
     const short ly = static_cast<short>(static_cast<u16>(r[8])  | (static_cast<u16>(r[9])  << 8));
-    const short rx = static_cast<short>(static_cast<u16>(r[10]) | (static_cast<u16>(r[11]) << 8));
-    const short ry = static_cast<short>(static_cast<u16>(r[12]) | (static_cast<u16>(r[13]) << 8));
+    const short rx = ReadS16(r + 10);
+    const short ry = ReadS16(r + 12);
 
     u32 raw = static_cast<u32>(wButtons);
     if (wButtons & kPadGuide) raw |= RAW_HOME;
@@ -1463,19 +1310,8 @@ static bool DecodeFlydigiV2Internal(const u8* report, u16 len, HidPadState& pad)
         if (r[19] & 0x04u) raw |= (1u << 21);
     }
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = r[4];
-    pad.rightTrigger = r[5];
-    pad.leftX = lx;
-    pad.leftY = ly;
-    pad.rightX = rx;
-    pad.rightY = ry;
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, raw, hat, r[4], r[5],
+                   lx, ly, rx, ry);
 }
 
 static bool DecodeFlydigiV1Internal(const u8* r, u16 len, HidPadState& pad) {
@@ -1499,16 +1335,8 @@ static bool DecodeFlydigiV1Internal(const u8* r, u16 len, HidPadState& pad) {
     }
     if (hat != 0xFF) ApplyDpadState(hat, buttons, hat);
 
-    if (r[9] & 0x10u) { buttons |= kPadA;    raw |= RAW_CROSS; }
-    if (r[9] & 0x20u) { buttons |= kPadB;    raw |= RAW_CIRCLE; }
-    if (r[9] & 0x40u) { buttons |= kPadBack; raw |= RAW_SELECT; }
-    if (r[9] & 0x80u) { buttons |= kPadX;    raw |= RAW_SQUARE; }
-    if (r[10] & 0x01u) { buttons |= kPadY;    raw |= RAW_TRIANGLE; }
-    if (r[10] & 0x02u) { buttons |= kPadStart; raw |= RAW_START; }
-    if (r[10] & 0x04u) { buttons |= kPadLB;    raw |= RAW_L1; }
-    if (r[10] & 0x08u) { buttons |= kPadRB;    raw |= RAW_R1; }
-    if (r[10] & 0x40u) { buttons |= kPadLThumb; raw |= RAW_L3; }
-    if (r[10] & 0x80u) { buttons |= kPadRThumb; raw |= RAW_R3; }
+    MapButtons8(r[9], buttons, raw, NONE, NONE, NONE, NONE, A, B, BACK, X);
+    MapButtons8(r[10], buttons, raw, Y, START, LB, RB, NONE, NONE, LS, RS);
     if (r[8] & 0x08u)  { buttons |= kPadGuide; raw |= RAW_HOME; }
 
     if (r[7] & 0x04u) raw |= (1u << 20);
@@ -1527,19 +1355,8 @@ static bool DecodeFlydigiV1Internal(const u8* r, u16 len, HidPadState& pad) {
     if (lt > 32u) raw |= RAW_L2;
     if (rt > 32u) raw |= RAW_R2;
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX = lx;
-    pad.leftY = ly;
-    pad.rightX = rx;
-    pad.rightY = ry;
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, raw, hat, lt, rt,
+                   lx, ly, rx, ry);
 }
 
 static bool DecodeFlydigiBleInternal(const u8* r, u16 len, HidPadState& pad) {
@@ -1554,18 +1371,8 @@ static bool DecodeFlydigiBleInternal(const u8* r, u16 len, HidPadState& pad) {
         hat = static_cast<u8>(d - 1u);
         ApplyDpadState(hat, buttons, hat);
     }
-    if (r[9] & 0x10u) { buttons |= kPadA; raw |= RAW_CROSS; }
-    if (r[9] & 0x20u) { buttons |= kPadB; raw |= RAW_CIRCLE; }
-    if (r[9] & 0x40u) { buttons |= kPadX; raw |= RAW_SQUARE; }
-    if (r[9] & 0x80u) { buttons |= kPadY; raw |= RAW_TRIANGLE; }
-    if (r[10] & 0x01u) { buttons |= kPadLB;    raw |= RAW_L1; }
-    if (r[10] & 0x02u) { buttons |= kPadRB;    raw |= RAW_R1; }
-    if (r[10] & 0x04u) { raw |= RAW_L2; }
-    if (r[10] & 0x08u) { raw |= RAW_R2; }
-    if (r[10] & 0x10u) { buttons |= kPadBack;  raw |= RAW_SELECT; }
-    if (r[10] & 0x20u) { buttons |= kPadStart; raw |= RAW_START; }
-    if (r[10] & 0x40u) { buttons |= kPadLThumb; raw |= RAW_L3; }
-    if (r[10] & 0x80u) { buttons |= kPadRThumb; raw |= RAW_R3; }
+    MapButtons8(r[9], buttons, raw, NONE, NONE, NONE, NONE, A, B, X, Y);
+    MapButtons8(r[10], buttons, raw, LB, RB, LT, RT, BACK, START, LS, RS);
     if (r[12] & 0x80u) { buttons |= kPadGuide; raw |= RAW_HOME; }
 
     const short lx = ScaleCentered(static_cast<signed char>(r[1]), -128, 127);
@@ -1577,19 +1384,8 @@ static bool DecodeFlydigiBleInternal(const u8* r, u16 len, HidPadState& pad) {
     if ((r[10] & 0x04u) && lt < 200u) lt = 255u;
     if ((r[10] & 0x08u) && rt < 200u) rt = 255u;
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX = lx;
-    pad.leftY = ly;
-    pad.rightX = rx;
-    pad.rightY = ry;
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, raw, hat, lt, rt,
+                   lx, ly, rx, ry);
 }
 
 static bool DecodeXboxGipInternal(const u8* report, u16 len, HidPadState& pad) {
@@ -1619,19 +1415,8 @@ static bool DecodeXboxGipInternal(const u8* report, u16 len, HidPadState& pad) {
     const u8 lt = static_cast<u8>((ltRaw >> 2) > 255u ? 255u : (ltRaw >> 2));
     const u8 rt = static_cast<u8>((rtRaw >> 2) > 255u ? 255u : (rtRaw >> 2));
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = static_cast<u32>(b4) | (static_cast<u32>(b5) << 8);
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX  = static_cast<short>(static_cast<u16>(report[10]) | (static_cast<u16>(report[11]) << 8));
-    pad.leftY  = static_cast<short>(static_cast<u16>(report[12]) | (static_cast<u16>(report[13]) << 8));
-    pad.rightX = static_cast<short>(static_cast<u16>(report[14]) | (static_cast<u16>(report[15]) << 8));
-    pad.rightY = static_cast<short>(static_cast<u16>(report[16]) | (static_cast<u16>(report[17]) << 8));
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, static_cast<u32>(b4) | (static_cast<u32>(b5) << 8), hat, lt, rt,
+                   ReadS16(report + 10), ReadS16(report + 12), ReadS16(report + 14), ReadS16(report + 16));
 }
 
 bool DecodeXboxXidInternal(const u8* r, u16 len, HidPadState& pad) {
@@ -1643,10 +1428,7 @@ bool DecodeXboxXidInternal(const u8* r, u16 len, HidPadState& pad) {
     u32 raw = 0u;
     u8 hat = 0xFFu;
     ApplyDpadBits((d & 0x01u) != 0u, (d & 0x02u) != 0u, (d & 0x04u) != 0u, (d & 0x08u) != 0u, buttons, hat);
-    if (d & 0x10u) { buttons |= kPadStart;  raw |= RAW_START; }
-    if (d & 0x20u) { buttons |= kPadBack;   raw |= RAW_SELECT; }
-    if (d & 0x40u) { buttons |= kPadLThumb; raw |= RAW_L3; }
-    if (d & 0x80u) { buttons |= kPadRThumb; raw |= RAW_R3; }
+    MapButtons8(d, buttons, raw, NONE, NONE, NONE, NONE, START, BACK, LS, RS);
 
     if (r[4] >= 0x40u) { buttons |= kPadA; raw |= RAW_CROSS; }
     if (r[5] >= 0x40u) { buttons |= kPadB; raw |= RAW_CIRCLE; }
@@ -1655,19 +1437,8 @@ bool DecodeXboxXidInternal(const u8* r, u16 len, HidPadState& pad) {
     if (r[8] >= 0x40u) { buttons |= kPadRB; raw |= RAW_R1; }
     if (r[9] >= 0x40u) { buttons |= kPadLB; raw |= RAW_L1; }
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = r[10];
-    pad.rightTrigger = r[11];
-    pad.leftX  = static_cast<short>(static_cast<u16>(r[12]) | (static_cast<u16>(r[13]) << 8));
-    pad.leftY  = static_cast<short>(static_cast<u16>(r[14]) | (static_cast<u16>(r[15]) << 8));
-    pad.rightX = static_cast<short>(static_cast<u16>(r[16]) | (static_cast<u16>(r[17]) << 8));
-    pad.rightY = static_cast<short>(static_cast<u16>(r[18]) | (static_cast<u16>(r[19]) << 8));
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, raw, hat, r[10], r[11],
+                   ReadS16(r + 12), ReadS16(r + 14), ReadS16(r + 16), ReadS16(r + 18));
 }
 
 bool DecodeWiiRemoteInternal(const u8* r, u16 len, HidPadState& pad) {
@@ -1688,13 +1459,8 @@ bool DecodeWiiRemoteInternal(const u8* r, u16 len, HidPadState& pad) {
     const bool right = (b & 0x0200u) != 0u;
     ApplyDpadBits(up, down, left, right, buttons, hat);
 
-    if (b & 0x0008u) { buttons |= kPadA; raw |= RAW_CROSS; }
-    if (b & 0x0004u) { buttons |= kPadB; raw |= RAW_CIRCLE; }
-    if (b & 0x0002u) { buttons |= kPadX; raw |= RAW_SQUARE; }
-    if (b & 0x0001u) { buttons |= kPadY; raw |= RAW_TRIANGLE; }
-    if (b & 0x0010u) { buttons |= kPadBack; raw |= RAW_SELECT; }
+    MapButtons8(b, buttons, raw, Y, X, B, A, BACK, NONE, NONE, HOME);
     if (b & 0x1000u) { buttons |= kPadStart; raw |= RAW_START; }
-    if (b & 0x0080u) { buttons |= kPadGuide; raw |= RAW_HOME; }
 
     short lx = 0;
     short ly = 0;
@@ -1773,19 +1539,8 @@ static bool DecodeXboxBtInternal(const u8* data, u16 dataLen, HidPadState& pad) 
     if (b1 & 0x40u) buttons |= kPadRThumb;
     if (dataLen >= 16u && (data[15] & 0x01u) != 0u) buttons |= kPadBack;
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = static_cast<u32>(b0) | (static_cast<u32>(b1) << 8);
-    pad.leftTrigger = lt;
-    pad.rightTrigger = rt;
-    pad.leftX = lx;
-    pad.leftY = ly;
-    pad.rightX = rx;
-    pad.rightY = ry;
-    pad.hat = hat;
-    pad.battery = 0xFF;
-    pad.valid = 1;
-    return true;
+    return FillPad(pad, buttons, static_cast<u32>(b0) | (static_cast<u32>(b1) << 8), hat, lt, rt,
+                   lx, ly, rx, ry);
 }
 
 u8 ReportIdOf(const HidDeviceInfo& info, const u8* report, u16 len, const u8*& data, u16& dataLen) {
@@ -1802,9 +1557,6 @@ u8 ReportIdOf(const HidDeviceInfo& info, const u8* report, u16 len, const u8*& d
 }
 }
 
-static short SteamBleS16(const u8* p) {
-    return static_cast<short>(static_cast<u16>(p[0]) | (static_cast<u16>(p[1]) << 8));
-}
 static void SteamBlePut16(u8* p, short v) {
     const u16 u = static_cast<u16>(v);
     p[0] = static_cast<u8>(u & 0xFFu);
@@ -1821,9 +1573,9 @@ static bool SteamBleParseState(SteamBleState& st, const u8* buf, u16 len, HidPad
     if (mask & 0x0010u) { STEAM_BLE_NEED(3); memcpy(st.buttons, p, 3); p += 3; }
     if (mask & 0x0020u) { STEAM_BLE_NEED(2); st.trigL = p[0]; st.trigR = p[1]; p += 2; }
     if (mask & 0x0040u) { STEAM_BLE_NEED(3); p += 3; }
-    if (mask & 0x0080u) { STEAM_BLE_NEED(4); st.lx = SteamBleS16(p); st.ly = SteamBleS16(p + 2); p += 4; }
+    if (mask & 0x0080u) { STEAM_BLE_NEED(4); st.lx = ReadS16(p); st.ly = ReadS16(p + 2); p += 4; }
     if (mask & 0x0100u) { STEAM_BLE_NEED(4); p += 4; }
-    if (mask & 0x0200u) { STEAM_BLE_NEED(4); st.rx = SteamBleS16(p); st.ry = SteamBleS16(p + 2); p += 4; }
+    if (mask & 0x0200u) { STEAM_BLE_NEED(4); st.rx = ReadS16(p); st.ry = ReadS16(p + 2); p += 4; }
     if (mask & 0x0400u) { STEAM_BLE_NEED(6); p += 6; }
     if (mask & 0x0800u) { STEAM_BLE_NEED(6); p += 6; }
     if (mask & 0x1000u) { STEAM_BLE_NEED(8); p += 8; }
@@ -1898,19 +1650,8 @@ bool Hid_DecodeXiaomiBt(const u8* report, u16 len, HidPadState& pad) {
     if (report[4] <= 7u) dpDir = static_cast<int>(report[4]);
     ApplyDpadState(dpDir, buttons, hat);
 
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons = buttons;
-    pad.rawButtons = raw;
-    pad.leftTrigger = report[11];
-    pad.rightTrigger = report[12];
-    pad.leftX = ScaleByteAxis(report[5]);
-    pad.leftY = InvertAxis(ScaleByteAxis(report[6]));
-    pad.rightX = ScaleByteAxis(report[7]);
-    pad.rightY = InvertAxis(ScaleByteAxis(report[8]));
-    pad.hat = hat;
-    pad.battery = (report[19] <= 100u) ? report[19] : 0xFFu;
-    pad.valid = 1u;
-    return true;
+    return FillPad(pad, buttons, raw, hat, report[11], report[12],
+                   ScaleByteAxis(report[5]), InvertAxis(ScaleByteAxis(report[6])), ScaleByteAxis(report[7]), InvertAxis(ScaleByteAxis(report[8])), (report[19] <= 100u) ? report[19] : 0xFFu);
 }
 
 bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len, HidPadState& pad) {

@@ -885,6 +885,20 @@ static void UnbindAllVirtualPads() {
 }
 }
 
+static void RemoveHooks() {
+    if (g_hookRead.active) RestoreChainedTrampoline(g_hookRead);
+    if (g_hookSetState.active) RestoreChainedTrampoline(g_hookSetState);
+    if (g_hookGetCaps.active) RestoreChainedTrampoline(g_hookGetCaps);
+    if (g_hookGetCapsStd.active) RestoreChainedTrampoline(g_hookGetCapsStd);
+    if (g_hookGetState.active) RestoreChainedTrampoline(g_hookGetState);
+    g_origRead = NULL;
+    g_origSetState = NULL;
+    g_origGetCaps = NULL;
+    g_origGetCapsStd = NULL;
+    g_origGetState = NULL;
+    g_bind = NULL;
+}
+
 bool Xv_Initialize() {
     if (InterlockedCompareExchange(&g_available, 1, 0) != 0) {
         return g_available == 2;
@@ -1045,17 +1059,7 @@ bool Xv_Initialize() {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LogInfo("[XV] Exception while starting: 0x%08X", GetExceptionCode());
-        if (g_hookRead.active) RestoreChainedTrampoline(g_hookRead);
-        if (g_hookSetState.active) RestoreChainedTrampoline(g_hookSetState);
-        if (g_hookGetCaps.active) RestoreChainedTrampoline(g_hookGetCaps);
-        if (g_hookGetCapsStd.active) RestoreChainedTrampoline(g_hookGetCapsStd);
-        if (g_hookGetState.active) RestoreChainedTrampoline(g_hookGetState);
-        g_origRead = NULL;
-        g_origSetState = NULL;
-        g_origGetCaps = NULL;
-        g_origGetCapsStd = NULL;
-        g_origGetState = NULL;
-        g_bind = NULL;
+        RemoveHooks();
         g_available = -1;
         return false;
     }
@@ -1064,17 +1068,7 @@ bool Xv_Initialize() {
 void Xv_Shutdown() {
     __try {
         UnbindAllVirtualPads();
-        if (g_hookRead.active) RestoreChainedTrampoline(g_hookRead);
-        if (g_hookSetState.active) RestoreChainedTrampoline(g_hookSetState);
-        if (g_hookGetCaps.active) RestoreChainedTrampoline(g_hookGetCaps);
-        if (g_hookGetCapsStd.active) RestoreChainedTrampoline(g_hookGetCapsStd);
-        if (g_hookGetState.active) RestoreChainedTrampoline(g_hookGetState);
-        g_origRead = NULL;
-        g_origSetState = NULL;
-        g_origGetCaps = NULL;
-        g_origGetCapsStd = NULL;
-        g_origGetState = NULL;
-        g_bind = NULL;
+        RemoveHooks();
         g_pfnSendXenon = NULL;
         g_available = 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {

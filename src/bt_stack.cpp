@@ -145,6 +145,14 @@ static bool HidRequestAuthBridge(u16 aclHandle) {
         : false;
 }
 
+static void SetLinkParams(BtStackTransport& transport, u16 handle) {
+    const u8 lo = static_cast<u8>(handle), hi = static_cast<u8>(handle >> 8);
+    const u8 timeout[4] = {lo, hi, 0x00u, 0x7Du}; // 20 s
+    const u8 policy[4] = {lo, hi, 0x00u, 0x00u};  // no sniff, no role switch
+    transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, timeout, sizeof(timeout));
+    transport.sendHciCmd(HCI_OP_WRITE_LINK_POLICY, policy, sizeof(policy));
+}
+
 static void FormatBtMacStack(const u8 bdAddr[6], char outMac[18]) {
     _snprintf(outMac, 18, "%02X:%02X:%02X:%02X:%02X:%02X", bdAddr[5], bdAddr[4], bdAddr[3], bdAddr[2], bdAddr[1],
               bdAddr[0]);
@@ -1172,18 +1180,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                     m_hidPendingConnect = false;
                     m_hidPendingMs      = 0u;
                     if (status == 0x00u) {
-                        u8 lstoParams[4];
-                        u16 hLe = BT_LE16(handle);
-                        memcpy(&lstoParams[0], &hLe, 2);
-                        lstoParams[2] = 0x00u;
-                        lstoParams[3] = 0x7Du;
-                        m_transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, lstoParams, sizeof(lstoParams));
-
-                        u8 lpParams[4];
-                        memcpy(&lpParams[0], &hLe, 2);
-                        lpParams[2] = 0x00u;
-                        lpParams[3] = 0x00u;
-                        m_transport.sendHciCmd(HCI_OP_WRITE_LINK_POLICY, lpParams, sizeof(lpParams));
+                        SetLinkParams(m_transport, handle);
 
                         AllocHidReasmSlot(handle);
                         BtHid_OnAclConnected(handle, &evt[5], m_hidPendingTarget.macStr,
@@ -1216,18 +1213,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         }
                         const char* useName = (mIdx >= 0) ? m_savedMeta[mIdx].name : "";
                         if (BtHid_HasFreeSlot()) {
-                            u8 lstoParams[4];
-                            u16 hLe = BT_LE16(handle);
-                            memcpy(&lstoParams[0], &hLe, 2);
-                            lstoParams[2] = 0x00u;
-                            lstoParams[3] = 0x7Du;
-                            m_transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, lstoParams, sizeof(lstoParams));
-
-                            u8 lpParams[4];
-                            memcpy(&lpParams[0], &hLe, 2);
-                            lpParams[2] = 0x00u;
-                            lpParams[3] = 0x00u;
-                            m_transport.sendHciCmd(HCI_OP_WRITE_LINK_POLICY, lpParams, sizeof(lpParams));
+                            SetLinkParams(m_transport, handle);
 
                             AllocHidReasmSlot(handle);
                             BtHid_OnAclConnected(handle, &evt[5], macStr, useName, inCod, false);
@@ -1261,18 +1247,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         const bool peripheral = IsPeripheralClassOfDevice(cod) || savedIsHid ||
                                                 IsControllerNameHint(useName);
 
-                        u8 lstoParams[4];
-                        u16 hLe = BT_LE16(handle);
-                        memcpy(&lstoParams[0], &hLe, 2);
-                        lstoParams[2] = 0x00u;
-                        lstoParams[3] = 0x7Du;
-                        m_transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, lstoParams, sizeof(lstoParams));
-
-                        u8 lpParams[4];
-                        memcpy(&lpParams[0], &hLe, 2);
-                        lpParams[2] = 0x00u;
-                        lpParams[3] = 0x00u;
-                        m_transport.sendHciCmd(HCI_OP_WRITE_LINK_POLICY, lpParams, sizeof(lpParams));
+                        SetLinkParams(m_transport, handle);
 
                         if (peripheral) {
                             m_hidDetected = true;
