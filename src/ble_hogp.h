@@ -11,7 +11,7 @@ typedef bool (*BleHogpSendHciWaitFn)(u16 opcode, const u8* params, u8 paramLen, 
 void BleHogp_SetTransport(BleHogpSendHciCmdFn sendCmd, BleHogpSendL2capFn sendL2cap, BleHogpSendHciWaitFn sendWait);
 
 void BleHogp_Reset();
-bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam = false, const char* peerName = 0);
+bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, const char* peerName = 0);
 bool BleHogp_IsConnecting();
 bool BleHogp_IsConnected();
 bool BleHogp_IsHandle(u16 handle);

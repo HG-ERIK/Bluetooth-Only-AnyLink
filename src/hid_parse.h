@@ -31,8 +31,7 @@ enum HidFamily {
     HID_FAMILY_XBOX_XID    = 9,
     HID_FAMILY_WII_REMOTE  = 10,
     HID_FAMILY_FLYDIGI     = 11,
-    HID_FAMILY_STEAM       = 12,
-    HID_FAMILY_COUNT       = 13
+    HID_FAMILY_COUNT       = 12
 };
 
 static const u16 HID_PAD_GUIDE_BIT = 0x0400u;
@@ -52,7 +51,6 @@ enum HidBrand {
     HID_BRAND_MADCATZ,
     HID_BRAND_BROOK,
     HID_BRAND_LOGITECH,
-    HID_BRAND_VALVE,
     HID_BRAND_GENERIC
 };
 
@@ -76,7 +74,6 @@ enum HidModel {
     HID_MODEL_PS2_ADAPTER,
     HID_MODEL_DIRECTINPUT,
     HID_MODEL_ANDROID,
-    HID_MODEL_STEAM_CONTROLLER,
     HID_MODEL_GENERIC
 };
 
@@ -173,15 +170,6 @@ bool Hid_DecodeXiaomiBt(const u8* report, u16 len, HidPadState& pad);
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad);
 bool DecodeFlydigiBle(const u8* report, u16 len, HidPadState& pad);
 
-struct SteamBleState {
-    u8    expectedSeg;
-    u8    buf[144];
-    u8    buttons[3];
-    u8    trigL;
-    u8    trigR;
-    short lx, ly, rx, ry;
-};
-bool SteamBle_HandleReport(SteamBleState& st, const u8* report, u16 len, HidPadState& pad);
 u8 Hid_HatBase(const HidDeviceInfo& info);
 
 const char* Hid_KindName(u8 kind);

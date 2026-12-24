@@ -7,8 +7,7 @@ enum AudioReaderId {
     AUDIO_READER_A2DP = 0,
     AUDIO_READER_DS4_BT = 1,
     AUDIO_READER_DS4_USB = 2,
-    AUDIO_READER_AMPJACK = 3,
-    AUDIO_READER_COUNT = 4
+    AUDIO_READER_COUNT = 3
 };
 
 struct AudioCapturePolicy {

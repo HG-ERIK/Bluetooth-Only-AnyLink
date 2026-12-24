@@ -71,8 +71,6 @@ static BleGattClient g_gatt;
 static HidPadState g_pad;
 static HidDeviceInfo g_bleMap;
 static bool g_bleHaveMap = false;
-static bool g_steamBle = false;
-static SteamBleState g_steamBleState;
 static volatile bool g_padReady = false;
 static volatile bool g_guidePending = false;
 static u32 g_linkMs = 0; // since the last keep-alive, or since connecting
@@ -243,19 +241,6 @@ static void StartGatt() {
 
 static void GattReportCb(const u8* report, u16 len) {
     if (!report || len == 0u) return;
-
-    if (g_steamBle) {
-        HidPadState st;
-        memset(&st, 0, sizeof(st));
-        if (!SteamBle_HandleReport(g_steamBleState, report, len, st) || !st.valid) return;
-        if ((st.buttons & kGuideBit) != 0u && (g_pad.buttons & kGuideBit) == 0u) {
-            g_guidePending = true;
-        }
-        g_pad = st;
-        g_padReady = true;
-        ++g_reports;
-        return;
-    }
 
     HidPadState st;
     memset(&st, 0, sizeof(st));
@@ -509,8 +494,6 @@ void BleHogp_Reset() {
     g_linkMs = 0;
     g_padReady = false;
     g_guidePending = false;
-    g_steamBle = false;
-    memset(&g_steamBleState, 0, sizeof(g_steamBleState));
     g_gotPeerConfirm = false;
     g_pairing = false;
     g_encrypted = false;
@@ -528,7 +511,7 @@ void BleHogp_Reset() {
     memset(&g_bleMap, 0, sizeof(g_bleMap));
 }
 
-bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const char* peerName) {
+bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, const char* peerName) {
     if (!g_sendCmd || !addr || g_state != BLE_IDLE) return false;
 
     const BleBond* bond = FindBond(addr);
@@ -540,14 +523,12 @@ bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const cha
     }
 
     BleHogp_Reset();
-    g_steamBle = isSteam;
     g_connectElapsedMs = 0u;
     g_reports = 0u;
     if (peerName && peerName[0] != '\0') {
         _snprintf_s(g_peerName, _TRUNCATE, "%s", peerName);
     } else {
-        _snprintf_s(g_peerName, _TRUNCATE, "%s",
-                  isSteam ? "Steam Controller (BLE)" : "Xbox Wireless Controller (BLE)");
+        _snprintf_s(g_peerName, _TRUNCATE, "%s", "Xbox Wireless Controller (BLE)");
     }
     g_state = BLE_CONNECTING;
 
@@ -627,7 +608,7 @@ bool BleHogp_GetDisplayName(char outName[64]) {
     outName[0] = '\0';
     if (!BleHogp_IsConnected() && !BleHogp_IsPadReady()) return false;
     _snprintf(outName, 64, "%s",
-              g_peerName[0] ? g_peerName : (g_steamBle ? "Steam Controller (BLE)" : "Xbox Wireless Controller (BLE)"));
+              g_peerName[0] ? g_peerName : "Xbox Wireless Controller (BLE)");
     outName[63] = '\0';
     return true;
 }
@@ -772,7 +753,7 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
 // Runs in the USB interrupt. The worker only gets processor time once per video frame,
 // so a button press that waits for it is up to 16 ms late. Must not lock, log or wait.
 bool BleHogp_TakeReport(const u8* acl, u16 len) {
-    if (len < 12u || !g_gatt.IsReady() || g_steamBle) return false;
+    if (len < 12u || !g_gatt.IsReady()) return false;
     const u16 handleFlags = static_cast<u16>(acl[0] | (acl[1] << 8));
     const u16 aclLen = static_cast<u16>(acl[2] | (acl[3] << 8));
     const u16 pduLen = static_cast<u16>(acl[4] | (acl[5] << 8));
@@ -893,7 +874,6 @@ bool BleHogp_ConsumeGuidePressed() {
 }
 
 void BleHogp_SetRumble(u16 left, u16 right) {
-    if (g_steamBle) return;
     if (!g_padReady || g_gatt.OutputHandle() == 0u) return;
     if (left == g_lastRumbleLeft && right == g_lastRumbleRight) return;
     g_lastRumbleLeft = left;

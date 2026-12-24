@@ -148,8 +148,6 @@ static const HidProfileEntry kHidProfiles[] = {
     { 0x054Cu, 0x0DF2u, HID_BRAND_SONY, HID_MODEL_PS5_DUALSENSE, HID_PROTO_PS5,         HID_FAMILY_PS5 },
     { 0x054Cu, 0x0CDAu, HID_BRAND_SONY, HID_MODEL_PS_CLASSIC,    HID_PROTO_GENERIC,     HID_FAMILY_GENERIC },
     { 0x054Cu, 0x0000u, HID_BRAND_SONY, HID_MODEL_GENERIC,       HID_PROTO_GENERIC,     HID_FAMILY_GENERIC },
-    { 0x28DEu, 0x1102u, HID_BRAND_VALVE, HID_MODEL_STEAM_CONTROLLER, HID_PROTO_GENERIC, HID_FAMILY_STEAM },
-    { 0x28DEu, 0x1142u, HID_BRAND_VALVE, HID_MODEL_STEAM_CONTROLLER, HID_PROTO_GENERIC, HID_FAMILY_STEAM },
     { 0x057Eu, 0x2009u, HID_BRAND_NINTENDO, HID_MODEL_SWITCH_PRO,  HID_PROTO_SWITCH,      HID_FAMILY_SWITCH_PRO },
     { 0x057Eu, 0x2006u, HID_BRAND_NINTENDO, HID_MODEL_JOYCON,      HID_PROTO_SWITCH,      HID_FAMILY_SWITCH_PRO },
     { 0x057Eu, 0x2007u, HID_BRAND_NINTENDO, HID_MODEL_JOYCON,      HID_PROTO_SWITCH,      HID_FAMILY_SWITCH_PRO },
@@ -284,7 +282,6 @@ const char* Hid_FamilyName(u8 family) {
         case HID_FAMILY_XBOX_XID:   return "Xbox Classic XID";
         case HID_FAMILY_WII_REMOTE: return "Wii Remote";
         case HID_FAMILY_FLYDIGI:    return "Flydigi";
-        case HID_FAMILY_STEAM:      return "Steam Controller";
         default:                    return "HID";
     }
 }
@@ -303,7 +300,6 @@ const char* Hid_BrandName(u8 brand) {
         case HID_BRAND_MADCATZ:   return "Mad Catz";
         case HID_BRAND_BROOK:     return "ShanWan/Brook";
         case HID_BRAND_LOGITECH:  return "Logitech";
-        case HID_BRAND_VALVE:     return "Valve";
         case HID_BRAND_GENERIC:   return "Generic";
         default:                  return "Unknown";
     }
@@ -329,7 +325,6 @@ const char* Hid_ModelName(u8 model) {
         case HID_MODEL_PS2_ADAPTER:      return "PS2 adapter";
         case HID_MODEL_DIRECTINPUT:      return "DirectInput";
         case HID_MODEL_ANDROID:          return "Android HID";
-        case HID_MODEL_STEAM_CONTROLLER: return "Steam Controller";
         case HID_MODEL_GENERIC:          return "Generic HID";
         default:                         return "Unknown";
     }
@@ -1038,94 +1033,6 @@ bool DecodePs5(const u8* data, u16 dataLen, u8 rid, HidPadState& pad, u8 hatBase
     return DecodeSony(d, d + 7, d[4], d[5], 0xFF, hatBase, pad);
 }
 
-static u8 SteamTrigger16(u16 full, u8 byteVal) {
-    if (full != 0u) {
-        int v = static_cast<int>(full) >> 7;
-        if (v > 255) v = 255;
-        return static_cast<u8>(v);
-    }
-    return byteVal;
-}
-static short SteamSmoothAxis(int v, int dz) {
-    if (dz < 0) dz = 0;
-    if (v > dz) {
-        const int range = 32767 - dz;
-        if (range <= 0) return 0;
-        return static_cast<short>(((v - dz) * 32767) / range);
-    }
-    if (v < -dz) {
-        const int range = 32768 - dz;
-        if (range <= 0) return 0;
-        int out = ((v + dz) * 32768) / range;
-        if (out < -32768) out = -32768;
-        return static_cast<short>(out);
-    }
-    return 0;
-}
-
-bool DecodeSteamController(const u8* report, u16 len, HidPadState& pad) {
-    if (!report || len < 28u) return false;
-    if (report[0] != 0x01u || report[2] != 0x01u) return false;
-
-    const u32 b = static_cast<u32>(report[8]) |
-                  (static_cast<u32>(report[9]) << 8) |
-                  (static_cast<u32>(report[10]) << 16);
-
-    u16 buttons = 0;
-    u32 raw = 0;
-    if (b & 0x000080u) { buttons |= kPadA; raw |= 1u << 0; }
-    if (b & 0x000020u) { buttons |= kPadB; raw |= 1u << 1; }
-    if (b & 0x000040u) { buttons |= kPadX; raw |= 1u << 2; }
-    if (b & 0x000010u) { buttons |= kPadY; raw |= 1u << 3; }
-    if (b & 0x000008u) { buttons |= kPadLB; raw |= 1u << 4; }
-    if (b & 0x000004u) { buttons |= kPadRB; raw |= 1u << 5; }
-    if (b & 0x001000u) { buttons |= kPadBack;  raw |= 1u << 6; }
-    if (b & 0x002000u) { buttons |= kPadGuide; raw |= 1u << 10; }
-    if (b & 0x004000u) { buttons |= kPadStart; raw |= 1u << 7; }
-    if (b & 0x00008000u) { buttons |= kPadLThumb; raw |= 1u << 8; }
-    if (b & 0x00010000u) { buttons |= kPadRThumb; raw |= 1u << 9; }
-    if (b & 0x00020000u) buttons |= kPadLThumb;
-    if (b & 0x00040000u) buttons |= kPadRThumb;
-    if (b & 0x00400000u) buttons |= kPadLThumb;
-
-    const bool dUp    = (b & 0x000100u) != 0u;
-    const bool dRight = (b & 0x000200u) != 0u;
-    const bool dLeft  = (b & 0x000400u) != 0u;
-    const bool dDown  = (b & 0x000800u) != 0u;
-    u8 hat = 0xFF;
-    ApplyDpadBits(dUp, dDown, dLeft, dRight, buttons, hat);
-
-    short lx = 0, ly = 0;
-    const bool leftAxesArePad = (b & 0x00080000u) != 0u;
-    if (!leftAxesArePad) {
-        lx = ReadS16(report + 16);
-        ly = static_cast<short>(-ReadS16(report + 18));
-    }
-
-    short rx = ReadS16(report + 20);
-    short ry = static_cast<short>(-ReadS16(report + 22));
-    rx = SteamSmoothAxis(static_cast<int>(rx), 1400);
-    ry = SteamSmoothAxis(static_cast<int>(ry), 1400);
-
-    const u16 ltFull = ReadU16(report + 24);
-    const u16 rtFull = ReadU16(report + 26);
-
-    memset(&pad, 0, sizeof(pad));
-    pad.buttons      = buttons;
-    pad.leftTrigger  = SteamTrigger16(ltFull, report[11]);
-    pad.rightTrigger = SteamTrigger16(rtFull, report[12]);
-    pad.leftX        = lx;
-    pad.leftY        = ly;
-    pad.rightX       = rx;
-    pad.rightY       = ry;
-    pad.hat          = hat;
-    pad.battery      = 0xFF;
-    pad.valid        = 1;
-    pad.rawButtons   = raw;
-    pad.rawButtons   = Hid_RawWithDpad(pad);
-    return true;
-}
-
 bool DecodeSwitchPro(const u8* data, u16 dataLen, HidPadState& pad) {
     if (dataLen < 11) return false;
 
@@ -1557,64 +1464,6 @@ u8 ReportIdOf(const HidDeviceInfo& info, const u8* report, u16 len, const u8*& d
 }
 }
 
-static void SteamBlePut16(u8* p, short v) {
-    const u16 u = static_cast<u16>(v);
-    p[0] = static_cast<u8>(u & 0xFFu);
-    p[1] = static_cast<u8>((u >> 8) & 0xFFu);
-}
-
-static bool SteamBleParseState(SteamBleState& st, const u8* buf, u16 len, HidPadState& pad) {
-    if (!buf || len < 2u) return false;
-    if ((buf[0] & 0x0Fu) != 0x04u) return false;
-    const u16 mask = static_cast<u16>((buf[0] & 0xF0u) | (static_cast<u16>(buf[1]) << 8));
-    const u8* p = buf + 2;
-    const u8* end = buf + len;
-#define STEAM_BLE_NEED(n) do { if (!p || p + (n) > end) return false; } while (0)
-    if (mask & 0x0010u) { STEAM_BLE_NEED(3); memcpy(st.buttons, p, 3); p += 3; }
-    if (mask & 0x0020u) { STEAM_BLE_NEED(2); st.trigL = p[0]; st.trigR = p[1]; p += 2; }
-    if (mask & 0x0040u) { STEAM_BLE_NEED(3); p += 3; }
-    if (mask & 0x0080u) { STEAM_BLE_NEED(4); st.lx = ReadS16(p); st.ly = ReadS16(p + 2); p += 4; }
-    if (mask & 0x0100u) { STEAM_BLE_NEED(4); p += 4; }
-    if (mask & 0x0200u) { STEAM_BLE_NEED(4); st.rx = ReadS16(p); st.ry = ReadS16(p + 2); p += 4; }
-    if (mask & 0x0400u) { STEAM_BLE_NEED(6); p += 6; }
-    if (mask & 0x0800u) { STEAM_BLE_NEED(6); p += 6; }
-    if (mask & 0x1000u) { STEAM_BLE_NEED(8); p += 8; }
-#undef STEAM_BLE_NEED
-
-    u8 stdRep[64];
-    memset(stdRep, 0, sizeof(stdRep));
-    stdRep[0] = 0x01u; stdRep[1] = 0x00u; stdRep[2] = 0x01u; stdRep[3] = 60u;
-    stdRep[8]  = st.buttons[0];
-    stdRep[9]  = st.buttons[1];
-    stdRep[10] = st.buttons[2];
-    stdRep[11] = st.trigL;
-    stdRep[12] = st.trigR;
-    SteamBlePut16(stdRep + 16, st.lx);
-    SteamBlePut16(stdRep + 18, st.ly);
-    SteamBlePut16(stdRep + 20, st.rx);
-    SteamBlePut16(stdRep + 22, st.ry);
-    return DecodeSteamController(stdRep, sizeof(stdRep), pad);
-}
-
-bool SteamBle_HandleReport(SteamBleState& st, const u8* report, u16 len, HidPadState& pad) {
-    if (!report || len < 20u || report[0] != 0x03u) return false;
-    const u8 hdr = report[1];
-    if ((hdr & 0x80u) == 0u) return false;
-    const u8 seg = static_cast<u8>(hdr & 0x07u);
-    if (seg != st.expectedSeg) {
-        st.expectedSeg = 0;
-        if (seg != 0u) return false;
-    }
-    if (static_cast<u32>(seg) * 18u + 18u > sizeof(st.buf)) return false;
-    memcpy(st.buf + static_cast<u32>(seg) * 18u, report + 2, 18u);
-    if ((hdr & 0x40u) != 0u) {
-        st.expectedSeg = 0;
-        return SteamBleParseState(st, st.buf, static_cast<u16>((seg + 1u) * 18u), pad);
-    }
-    st.expectedSeg = static_cast<u8>(seg + 1u);
-    return false;
-}
-
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad) {
     return DecodeXboxBtInternal(data, dataLen, pad);
 }
@@ -1655,9 +1504,6 @@ bool Hid_DecodeXiaomiBt(const u8* report, u16 len, HidPadState& pad) {
 }
 
 bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len, HidPadState& pad) {
-    if (info.family == HID_FAMILY_STEAM) {
-        return DecodeSteamController(report, len, pad);
-    }
     if (report &&
         ((len >= 14u && report[0] == 0x00u && report[1] == 0x14u) || (len >= 21u && report[0] == 0x01u && report[1] == 0x00u && report[2] == 0x14u))) {
         if (info.family == HID_FAMILY_FLYDIGI) {

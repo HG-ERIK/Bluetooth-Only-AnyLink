@@ -89,8 +89,7 @@ static bool NameHasBleController(const char* name) {
     return NameHasAsciiNoCase(name, "xbox") ||
            NameHasAsciiNoCase(name, "vader") ||
            NameHasAsciiNoCase(name, "flydigi") ||
-           NameHasAsciiNoCase(name, "apex") ||
-           NameHasAsciiNoCase(name, "steam");
+           NameHasAsciiNoCase(name, "apex");
 }
 
 static bool TryBleConnectXbox(bool radioBusy) {
@@ -102,9 +101,8 @@ static bool TryBleConnectXbox(bool radioBusy) {
         const BleAdvInfo* a = BleLink_GetFound(i);
         if (!a || !a->hasName) continue;
         if (!NameHasBleController(a->name)) continue;
-        const bool isSteam = NameHasAsciiNoCase(a->name, "steam");
         BleLink_StopScan();
-        return BleHogp_StartConnect(a->addr, a->addrType, isSteam, a->name);
+        return BleHogp_StartConnect(a->addr, a->addrType, a->name);
     }
     return false;
 }
@@ -520,14 +518,12 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
         if (m_bleEnabled && !dev.isAudioDevice) {
             bool useBle = dev.isBle;
             u8 bleAddrType = dev.bleAddrType;
-            bool bleSteam = NameHasAsciiNoCase(dev.name, "steam");
             const int bleCount = BleLink_GetFoundCount();
             for (int bi = 0; bi < bleCount; ++bi) {
                 const BleAdvInfo* a = BleLink_GetFound(bi);
                 if (a && memcmp(a->addr, dev.bdAddr, 6) == 0) {
                     useBle = true;
                     bleAddrType = a->addrType;
-                    if (a->hasName && NameHasAsciiNoCase(a->name, "steam")) bleSteam = true;
                     break;
                 }
             }
@@ -537,7 +533,7 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
                 }
                 if (BleLink_IsScanning()) BleLink_StopScan();
                 LogInfo("[BLE-HOGP] Connecting to %s [%s] (addrType=%u)...", dev.name, dev.macStr, bleAddrType);
-                return BleHogp_StartConnect(dev.bdAddr, bleAddrType, bleSteam, dev.name);
+                return BleHogp_StartConnect(dev.bdAddr, bleAddrType, dev.name);
             }
         }
 

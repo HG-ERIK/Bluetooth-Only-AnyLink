@@ -180,11 +180,8 @@ struct HidUsbSlot {
     u8    switchFullRetries;
     DWORD switchRetryMs;
     DWORD switchHsMs;
-    u8    steamSeenState;
-    u8    steamLizardDone;
     u8    flydigiV2;
     u8    flydigiUndecodedLogged;
-    DWORD steamCfgMs;
     u16   ps5FwVersion;
     u16   lastLeftMotor;
     u16   lastRightMotor;
@@ -707,25 +704,6 @@ static void ServiceSwitchProHandshake(HidUsbSlot& s, DWORD now) {
     }
 }
 
-static bool SteamDisableLizard(HidUsbSlot& s) {
-    if (!s.device || s.ep0 == 0) return false;
-    if (s.vid != 0x28DEu || s.info.family != HID_FAMILY_STEAM) return false;
-
-    memset(s.ctrlData, 0, 64u);
-    s.ctrlData[0] = 0x81u;
-    s.ctrlData[1] = 0x00u;
-    const bool ok1 = CtrlTransfer(s, 0x21u, 0x09u, 0x0300u, s.ifNum, 64u, s.ctrlData, 300);
-
-    memset(s.ctrlData, 0, 64u);
-    s.ctrlData[0] = 0x87u;
-    s.ctrlData[1] = 0x06u;
-    s.ctrlData[2] = 0x07u; s.ctrlData[3] = 0x00u; s.ctrlData[4] = 0x00u;
-    s.ctrlData[5] = 0x08u; s.ctrlData[6] = 0x00u; s.ctrlData[7] = 0x00u;
-    const bool ok2 = CtrlTransfer(s, 0x21u, 0x09u, 0x0300u, s.ifNum, 64u, s.ctrlData, 300);
-
-    return ok1 || ok2;
-}
-
 static bool RunInitSequence(HidUsbSlot& s) {
     if (!s.device) return false;
 
@@ -831,28 +809,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
             }
             parsed = Hid_ParseReportDescriptor(s.repDesc, descLen, s.info);
         }
-        const bool steamIf = (s.vid == 0x28DEu) &&
-            ((s.pid == 0x1102u && s.ifNum == 2u) || (s.pid == 0x1142u && s.ifNum >= 1u && s.ifNum <= 4u));
-        if (steamIf) {
-            memset(&s.info, 0, sizeof(s.info));
-            s.info.kind = HID_KIND_GAMEPAD;
-            s.info.hasReportIds = 0;
-            s.info.family = HID_FAMILY_STEAM;
-            s.info.brand = HID_BRAND_VALVE;
-            s.info.model = HID_MODEL_STEAM_CONTROLLER;
-            s.info.protocol = HID_PROTO_GENERIC;
-            s.info.vid = s.vid;
-            s.info.pid = s.pid;
-            s.info.inputMaxBits = 64u * 8u;
-            s.info.outputMaxBits = 64u * 8u;
-            s.info.featureMaxBits = 64u * 8u;
-            s.steamSeenState = 0u;
-            s.steamLizardDone = 0u;
-            s.steamCfgMs = 0u;
-            parsed = true;
-            LogInfo("[HID-USB] slot %d: Steam Controller %s (%04X:%04X if=%u).", SlotIndex(&s),
-                    (s.pid == 0x1102u) ? "USB" : "dongle wireless", s.vid, s.pid, s.ifNum);
-        }
         if (Hid_IsXbox360HidPad(s.vid, s.pid) &&
             (!parsed || s.info.kind != HID_KIND_GAMEPAD || s.info.fieldCount == 0u)) {
             memset(&s.info, 0, sizeof(s.info));
@@ -943,12 +899,7 @@ static bool RunInitSequence(HidUsbSlot& s) {
         }
     }
 
-    if (s.info.family == HID_FAMILY_STEAM) {
-        s.steamCfgMs = AnyLink_NowMs();
-        if (s.pid == 0x1102u) {
-            if (SteamDisableLizard(s)) s.steamLizardDone = 1u;
-        }
-    } else if (s.info.family == HID_FAMILY_XBOX_GIP) {
+    if (s.info.family == HID_FAMILY_XBOX_GIP) {
         if (s.epOut != 0u) {
             static const u8 kGipOn1[5] = { 0x05u, 0x20u, 0x00u, 0x01u, 0x00u };
             static const u8 kGipOn2[6] = { 0x06u, 0x20u, 0x01u, 0x02u, 0x01u, 0x00u };
@@ -1294,9 +1245,6 @@ static void DecodePendingReports(HidUsbSlot& s) {
                 if (s.info.family == HID_FAMILY_SWITCH_PRO && len >= 1u && data[0] == 0x30u) {
                     s.switchFull = 1u;
                 }
-                if (s.info.family == HID_FAMILY_STEAM) {
-                    s.steamSeenState = 1u;
-                }
                 const u8 knownBatt = Hid_ExtractKnownBattery(s.vid, s.pid, s.info, data, len);
                 if (knownBatt != 0xFFu) st.battery = knownBatt;
                 const u8 guideNow = ((st.buttons & HID_PAD_GUIDE_BIT) != 0u) ? 1u : 0u;
@@ -1406,7 +1354,6 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
 
 static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
     if (s.rumbleDisabled != 0u) return;
-    if (s.info.family == HID_FAMILY_STEAM) return;
     if (s.info.family == HID_FAMILY_FLYDIGI && s.reports == 0) return;
     if (s.ready == 0) return;
     if (s.removing != 0) return;
@@ -1645,11 +1592,6 @@ static void ServiceSlot(HidUsbSlot& s, DWORD now) {
         DecodePendingReports(s);
         if (s.info.family == HID_FAMILY_SWITCH_PRO)
             ServiceSwitchProHandshake(s, now);
-        if (s.info.family == HID_FAMILY_STEAM && s.pid == 0x1142u && s.steamSeenState != 0u &&
-            s.steamLizardDone == 0u && (s.steamCfgMs == 0u || (now - s.steamCfgMs) >= 1000u)) {
-            s.steamCfgMs = now ? now : 1u;
-            if (SteamDisableLizard(s)) s.steamLizardDone = 1u;
-        }
         ServiceWatchdog(s, now);
         ServiceSlotRumble(s, now);
     }
@@ -2178,11 +2120,8 @@ void HidUsb_AddDevice(void* device) {
         slot->switchFullRetries = 0u;
         slot->switchRetryMs = 0u;
         slot->switchHsMs = 0u;
-        slot->steamSeenState = 0u;
-        slot->steamLizardDone = 0u;
         slot->flydigiV2 = 0u;
         slot->flydigiUndecodedLogged = 0u;
-        slot->steamCfgMs = 0u;
         slot->ps5FwVersion = 0u;
         slot->lastLeftMotor = 0u;
         slot->lastRightMotor = 0u;
@@ -2295,7 +2234,6 @@ bool HidUsb_IsSlotGamepadReady(u32 index) {
     if (index >= static_cast<u32>(HID_USB_MAX_SLOTS)) return false;
     const HidUsbSlot& s = g_slots[index];
     if (InterlockedCompareExchange(const_cast<volatile LONG*>(&s.ready), 0, 0) == 0) return false;
-    if (s.info.family == HID_FAMILY_STEAM && s.steamSeenState == 0u) return false;
     if (s.info.family == HID_FAMILY_SWITCH_PRO && s.pad.valid == 0u) return false;
     return (s.info.kind == HID_KIND_GAMEPAD || s.info.kind == HID_KIND_MULTI);
 }

@@ -132,7 +132,7 @@ static bool IsInterestingBleController(const BleAdvInfo& a) {
     return strstr(a.name, "Xbox") != 0 || strstr(a.name, "xbox") != 0 ||
            strstr(a.name, "Controller") != 0 || strstr(a.name, "Gamepad") != 0 ||
            strstr(a.name, "Flydigi") != 0 || strstr(a.name, "Vader") != 0 ||
-           strstr(a.name, "Apex") != 0 || strstr(a.name, "Steam") != 0;
+           strstr(a.name, "Apex") != 0;
 }
 
 static void UpsertFound(const BleAdvInfo& a) {

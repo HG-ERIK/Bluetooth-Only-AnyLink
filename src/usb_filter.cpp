@@ -36,8 +36,6 @@ bool UsbFilter_IsColdBootHidControllerAllowlisted(u16 vid, u16 pid) {
         case 0x057Eu:
             return pid == 0x2009u || pid == 0x2006u || pid == 0x2007u ||
                    pid == 0x0330u || pid == 0x0337u;
-        case 0x28DEu:
-            return pid == 0x1102u;
         case 0x0F0Du:
         case 0x20D6u:
         case 0x24C6u:
@@ -73,7 +71,6 @@ bool UsbFilter_IsAicSemiStorage(u16 vid, u16 pid, u8 devClass) {
 
 bool UsbFilter_IsKnownGamepadVid(u16 vid) {
     switch (vid) {
-        case 0x28DEu:
         case 0x054Cu:
         case 0x045Eu:
         case 0x057Eu:
@@ -120,14 +117,7 @@ bool UsbFilter_ShouldClaim(u16 vid, u16 pid, u8 devClass, u8 ifClass, u8 ifSubCl
     if (vid == 0x045Eu && !isXid && ifClass != 0x03u) {
         return false;
     }
-    if (vid == 0x05ACu) return false;
-
-    if (vid == 0x28DEu) {
-        if (ifClass != 0x03u) return false;
-        if (pid == 0x1102u) return ifNumber == 2u;
-        if (pid == 0x1142u) return ifNumber >= 1u && ifNumber <= 4u;
-        return false;
-    }
+    if (vid == 0x05ACu || vid == 0x28DEu) return false;
     const bool x360HidPad = (ifClass == 0x03u) && Hid_IsXbox360HidPad(vid, pid);
     if (vid == 0x057Eu && pid == 0x2009u && ifNumber != 0u) return false;
 

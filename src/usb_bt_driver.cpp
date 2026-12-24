@@ -5040,7 +5040,7 @@ static void RunBluetoothDiscoveryScan() {
             if (!a) continue;
             const bool interesting = a->hasHidService ||
                 (a->hasName &&
-                 (strstr(a->name, "Xbox") != NULL || strstr(a->name, "xbox") != NULL || strstr(a->name, "Vader") != NULL || strstr(a->name, "Flydigi") != NULL || strstr(a->name, "Direwolf") != NULL || strstr(a->name, "EasySMX") != NULL || strstr(a->name, "X05") != NULL || strstr(a->name, "Apex") != NULL || strstr(a->name, "Steam") != NULL || strstr(a->name, "Controller") != NULL || strstr(a->name, "Gamepad") != NULL));
+                 (strstr(a->name, "Xbox") != NULL || strstr(a->name, "xbox") != NULL || strstr(a->name, "Vader") != NULL || strstr(a->name, "Flydigi") != NULL || strstr(a->name, "Direwolf") != NULL || strstr(a->name, "EasySMX") != NULL || strstr(a->name, "X05") != NULL || strstr(a->name, "Apex") != NULL || strstr(a->name, "Controller") != NULL || strstr(a->name, "Gamepad") != NULL));
             if (!interesting) continue;
 
             bool dup = false;
@@ -6510,7 +6510,7 @@ int UsbBtDriver::GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount)
             if (!a) continue;
             const bool interesting = a->hasHidService ||
                 (a->hasName &&
-                 (strstr(a->name, "Xbox") != NULL || strstr(a->name, "xbox") != NULL || strstr(a->name, "Vader") != NULL || strstr(a->name, "Flydigi") != NULL || strstr(a->name, "Direwolf") != NULL || strstr(a->name, "EasySMX") != NULL || strstr(a->name, "X05") != NULL || strstr(a->name, "Apex") != NULL || strstr(a->name, "Steam") != NULL || strstr(a->name, "Controller") != NULL || strstr(a->name, "Gamepad") != NULL));
+                 (strstr(a->name, "Xbox") != NULL || strstr(a->name, "xbox") != NULL || strstr(a->name, "Vader") != NULL || strstr(a->name, "Flydigi") != NULL || strstr(a->name, "Direwolf") != NULL || strstr(a->name, "EasySMX") != NULL || strstr(a->name, "X05") != NULL || strstr(a->name, "Apex") != NULL || strstr(a->name, "Controller") != NULL || strstr(a->name, "Gamepad") != NULL));
             if (!interesting) continue;
             bool dup = false;
             for (int i = 0; i < copied; ++i) {
