@@ -7,7 +7,6 @@
 
 class AudioCapture;
 
-// Conversión explícita PowerPC (Big-Endian) <-> Bus USB / HCI (Little-Endian)
 static inline u16 BT_LE16(u16 v) {
     return static_cast<u16>((v >> 8) | (v << 8));
 }
@@ -32,21 +31,20 @@ static inline u32 BT_READ_LE24(const u8* p) {
 static const int kMaxBtScanDevices = 16;
 
 struct BtDiscoveredDevice {
-    u8   bdAddr[6];      // Wire order LSB-first
-    char macStr[18];     // "AA:BB:CC:DD:EE:FF"
-    char name[64];       // Nombre legible o MAC si no respondió Remote Name
-    u32  classOfDevice;  // 24-bit Class of Device (CoD)
+    u8   bdAddr[6];
+    char macStr[18];
+    char name[64];
+    u32  classOfDevice;
     u8   pageScanRepMode;
     u16  clockOffset;
     signed char rssi;
     bool hasRssi;
-    bool isAudioDevice;  // Audio Service bit (0x200000) o Major Class Audio/Video (0x04)
+    bool isAudioDevice;
     bool nameResolved;
-    bool isBle;          // true si fue descubierto por BLE advertising
-    u8   bleAddrType;    // 0=public, 1=random
+    bool isBle;
+    u8   bleAddrType;
 };
 
-// Estado de firmware del adaptador (visible en el Manager/Diagnostico).
 enum BtFirmwareState {
     BT_FW_NOT_ATTEMPTED = 0,
     BT_FW_NOT_NEEDED    = 1,
@@ -58,8 +56,7 @@ enum BtFirmwareState {
 enum BtDetectSource {
     BT_DETECT_NONE      = 0,
     BT_DETECT_CLASS     = 1,
-    BT_DETECT_ALLOWLIST = 2,
-    BT_DETECT_DONGLEINI = 3
+    BT_DETECT_ALLOWLIST = 2
 };
 
 struct BtAdapterInfo {
@@ -78,11 +75,9 @@ struct BtAdapterInfo {
     char macStr[18];
     char hciVersionStr[24];
 
-    // Endpoints de la interfaz que hizo match (normalmente interfaz 0, pero
-    // guardamos la real para dongles compuestos con HCI en if=1/2).
     u8   matchedInterface;
     u8   matchedAltSetting;
-    u8   matchedBy;          // BtDetectSource
+    u8   matchedBy;
     u8   devClass;
     u8   devSubClass;
     u8   devProtocol;
@@ -96,8 +91,7 @@ struct BtAdapterInfo {
     u8   bulkOutAddr;
     u16  bulkOutMaxPkt;
 
-    // Diagnostico de adaptador (Fase 0): chipset, firmware y motivo exacto.
-    u8   firmwareState;      // BtFirmwareState
+    u8   firmwareState;
     u8   preHciVersion;
     u8   preLmpVersion;
     u8   postHciVersion;
@@ -119,48 +113,29 @@ struct BtAdapterInfo {
     char reasonText[96];
 };
 
-// Driver USB-HCI real en kernel Xbox 360 (xboxkrnl.exe) + secuencia de inicialización
-// y descubrimiento Bluetooth en hilo dedicado (100% standalone, cero E71).
 class UsbBtDriver {
 public:
     UsbBtDriver();
 
     void BindAudioCapture(AudioCapture* capture);
-    // Ruta de Apps\AnyLink 360 (para localizar firmware\*.bin de adaptadores
-    // Realtek/Broadcom que requieren parche de arranque).
     void SetAppsDir(const char* appsDir);
-    // BLE experimental (solo escaneo LE). Desactivado por defecto.
     void SetBleEnabled(bool enabled);
-    // Calidad de audio A2DP: 0 = validada (bp38), 1 = HQ.
     void SetAudioQuality(u8 quality);
-    // 0 = prioridad calidad (buffers holgados), 1 = baja latencia.
     void SetAudioLowLatency(bool enabled);
-    // Guard de arranque: si enabled, el HCI/reconexion BT espera `seconds`
-    // desde la carga del plugin (solo en arranque en frio) para no tocar el
-    // bus mientras el logo de Xbox esta en pantalla.
     void SetBootGuard(bool enabled, unsigned int seconds);
-    // Timeout configurable de comandos HCI (0 = automatico; 100..10000 ms).
     bool IsBootGuardReady() const;
-    // Pausa el trabajo BT durante un cambio de titulo: evita tocar el dongle
-    // mientras Aurora arranca (causa HCI_Reset sin respuesta y cuelgue).
     void PauseForTitleChange(unsigned int ms);
-    // Ultimo puerto OHCI donde se enumero el dongle (para reset en frio dirigido).
     void SetColdPort(unsigned char ctrl, unsigned char port);
     bool GetLearnedPort(unsigned char& ctrl, unsigned char& port);
     bool Initialize();
     void Shutdown();
 
-    // Dispara HCI_Inquiry + HCI_Remote_Name_Request en el hilo trabajador dedicado.
     bool StartBluetoothScan();
     void StopBluetoothScan();
 
-    // Base Fase 2.3/2.4: inicia conexión ACL + PIN/SSP + canales L2CAP (SDP/AVDTP/RFCOMM-HFP).
     bool StartConnectDevice(const BtDiscoveredDevice& dev, bool manual = true);
     void DisconnectActiveDevice();
     void DisconnectControllerByMac(const char* macStr);
-    // Detiene A2DP/HFP antes de lanzar Aurora (evita pantalla negra con audio).
-    // Pausa A2DP y MEC durante una transicion de titulo (Manager -> Aurora)
-    // manteniendo conectado el enlace ACL/AVDTP de los auriculares BT.
     void PauseAudioForTitleExit(unsigned int pauseMs);
     void SetStoredLinkKey(const u8 bdAddr[6], const u8 linkKey[16]);
     void ClearStoredLinkKey();
@@ -182,10 +157,8 @@ public:
 void GetAdapterInfo(BtAdapterInfo& outInfo) const;
     int  GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount) const;
 
-    // Permite a main.cpp sincronizar la barra de estado de guide_hook sin modificar guide_hook.cpp.
     bool ConsumeAdapterStateChanged(DetectedBtDevice& outDev);
 
-    // Rutina interna ejecutada en el hilo trabajador (no llamar externamente).
     void WorkerThreadLoop();
 
 private:
@@ -197,10 +170,6 @@ private:
     unsigned int  m_bootGuardSeconds;
 };
 
-// Serializador USBD en el procesador DPC de USBD (kernel 17559).
-// USBD no usa locks internos: cualquier llamada desde un hilo pasivo debe
-// encolarse en el DPC del procesador de USBD para evitar corrupcion de listas
-// cuando corren simultaneamente audio BT, mandos BT y dispositivos USB HID.
 void UsbdDpc_QueueAsync(void* dev, void* trb);
 void UsbdDpc_CancelAsync(void* trb);
 void UsbdDpc_CloseEndpoint(void* dev, void* trb, bool isDefault);
@@ -209,6 +178,4 @@ long UsbdDpc_OpenDefaultEndpoint(void* dev, u32* outEp);
 long UsbdDpc_OpenEndpoint(void* dev, u8 epType, u8 epAddr, u16 maxPkt, u8 interval, u32* outEp);
 void UsbdDpc_DrainFromDpc();
 
-// BD_ADDR local del adaptador BT (wire order: outAddr[5]..outAddr[0] es la MAC
-// legible AA:BB:CC:DD:EE:FF). Devuelve false si aun no se conoce (adaptador no listo).
 bool BtDriver_GetLocalBdAddr(u8 outAddr[6]);

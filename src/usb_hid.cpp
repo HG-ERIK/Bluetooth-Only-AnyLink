@@ -39,12 +39,8 @@ extern "C" {
 
 namespace {
 
-// Forward: callback de la interrupcion (contexto DPC).
 LONG Hid_OnInterruptComplete(void* trb, LONG status);
 
-// ---------------------------------------------------------------------------
-// ABI minima de USBD (misma que usb_audio.cpp / usb_bt_driver.cpp).
-// ---------------------------------------------------------------------------
 static const u32 ORD_USBD_ADD_DEVICE_COMPLETE     = 740u;
 static const u32 ORD_USBD_CANCEL_ASYNC_TRANSFER   = 741u;
 static const u32 ORD_USBD_OPEN_DEFAULT_ENDPOINT   = 746u;
@@ -123,10 +119,6 @@ struct HidReport {
     u8  data[kMaxPkt];
 };
 
-// ---------------------------------------------------------------------------
-// Un slot independiente: su propio EP0/EP IN, ring DPC->hilo, TRBs y estado.
-// Varios slots permiten dongle + mando con cable (PS3/PS4/Switch) a la vez.
-// ---------------------------------------------------------------------------
 struct HidUsbSlot {
     volatile LONG attached;
     volatile LONG ready;
@@ -136,8 +128,6 @@ struct HidUsbSlot {
     volatile LONG removeCompleted;
     volatile LONG armed;
     volatile LONG inFlight;
-    // Numero de callbacks de la transferencia de interrupcion en ejecucion.
-    // Evita rearmar/cerrar el mismo TRB mientras su callback aun lo usa.
     volatile LONG cbDepth;
     volatile LONG cancelSent;
     volatile LONG outCancelSent;
@@ -162,7 +152,7 @@ struct HidUsbSlot {
     volatile LONG notifyDetached;
     volatile LONG pendingErrorLog;
     volatile LONG lastErrorStatus;
-    volatile LONG used;          // slot reservado por AddDevice
+    volatile LONG used;
 
     void* device;
     u32   ep0;
@@ -194,18 +184,18 @@ struct HidUsbSlot {
     u8    ps5UseVibV2;
     u8    rumbleLogged;
     u8    kbmLogged;
-    u8    switchFull;      // Switch Pro: ya llegaron reportes 0x30 (modo completo)
-    u8    switchCounter;   // contador del output report 0x01
-    u8    switchHsState;   // SwitchProHsState (maquina no bloqueante #55)
+    u8    switchFull;
+    u8    switchCounter;
+    u8    switchHsState;
     u8    switchFullRetries;
-    DWORD switchRetryMs;   // ultimo reintento de 03 30 por USB
-    DWORD switchHsMs;      // marca temporal del paso actual de handshake
-    u8    steamSeenState;  // Steam Controller: llego al menos un Update 0x01/0x01
-    u8    steamLizardDone; // feature report 0x81+0x87 aceptado por el mando
-    u8    flydigiV2;       // 1 = 00 14, 2 = 5A A5 EF (SDL3 V2), 0 = V1 (04 FE)
-    u8    flydigiDiagLines; // tope 10 lineas [FLYDIGI-DIAG] por dispositivo
-    u8    flydigiUndecodedLogged; // 1 = primer paquete no decodificado ya registrado
-    DWORD steamCfgMs;      // ultimo intento de desactivar Lizard Mode
+    DWORD switchRetryMs;
+    DWORD switchHsMs;
+    u8    steamSeenState;
+    u8    steamLizardDone;
+    u8    flydigiV2;
+    u8    flydigiDiagLines;
+    u8    flydigiUndecodedLogged;
+    DWORD steamCfgMs;
     u16   ps5FwVersion;
     u16   lastLeftMotor;
     u16   lastRightMotor;
@@ -228,8 +218,6 @@ struct HidUsbSlot {
     __declspec(align(128)) UsbTrb        intTrb;
     __declspec(align(128)) UsbTrb        outTrb;
     __declspec(align(128)) UsbTrb        closeTrb;
-    // Buffers DMA: alineados a linea de cache L2 PowerPC (128 bytes) para
-    // evitar sharing entre estructuras adyacentes durante DMA USB.
     __declspec(align(128)) u8 rx[kMaxPkt];
     __declspec(align(128)) u8 ctrlData[128];
     __declspec(align(128)) u8 outBuf[128];
@@ -241,7 +229,6 @@ struct HidUsbSlot {
     volatile LONG ringTail;
 };
 
-// Tabla de matches pendientes (MatchDevice corre en DPC; AddDevice consume).
 enum HidMatchState {
     HID_MATCH_FREE = 0,
     HID_MATCH_WRITING = 1,
@@ -267,9 +254,6 @@ struct HidMatchEntry {
 static HidUsbSlot g_slots[HID_USB_MAX_SLOTS];
 static HidMatchEntry g_matches[kMatchSlots];
 
-// Dispositivos cuya init fallo o cuya interfaz vendor fue ignorada: sus
-// endpoints estan cerrados y esperan a que USBD llame a RemoveDevice sin
-// enviar UsbdRemoveDeviceComplete antes de tiempo (evita double-complete).
 static const int kMaxParkedDevices = 16;
 static volatile LONG g_parkedDevices[kMaxParkedDevices];
 
@@ -311,8 +295,6 @@ static bool TakeParkedDevice(void* dev) {
     return false;
 }
 
-// Registro DPC-safe de VID/PID con interfaz de Audio USB (0x01) para no
-// reclamar botones de volumen/mute de cascos o DACs USB compuestos.
 struct HidAudioNote {
     u16 vid;
     u16 pid;
@@ -337,8 +319,6 @@ static bool IsNotedAudioDevice(u16 vid, u16 pid) {
     return false;
 }
 
-// Deseos de configuracion (sobreviven al memset de Initialize). Por defecto
-// la captura HID esta APAGADA: es opt-in para no tocar teclado/raton/dongles.
 static volatile LONG g_wantEnabled = 0;
 static volatile LONG g_wantGeneric = 0;
 static volatile LONG g_wantKbm = 0;
@@ -348,9 +328,9 @@ static volatile LONG g_enabled = 0;
 static volatile LONG g_genericMode = 0;
 static volatile LONG g_keyboardMouse = 0;
 static volatile LONG g_preserveNativeMouse = 0;
-static volatile LONG g_ds4AudioEnabled = 0; // experimental: audio jack DS4/DualSense por USB
-static u32 g_ds4TonePhase = 0;              // fase del tono de prueba (solo hilo trabajador)
-static AudioCapture* g_audioCapture = NULL; // PCM real de la consola (48 kHz stereo)
+static volatile LONG g_ds4AudioEnabled = 0;
+static u32 g_ds4TonePhase = 0;
+static AudioCapture* g_audioCapture = NULL;
 static volatile LONG g_workerRunning = 0;
 static volatile LONG g_shuttingDown = 0;
 static volatile LONG g_generation = 0;
@@ -363,7 +343,6 @@ static volatile LONG g_guideLatched = 0;
 static volatile LONG g_matchSeq = 0;
 static HANDLE g_workerThread = NULL;
 
-// Diagnostico diferido (nunca se escribe en el log desde DPC).
 static volatile LONG g_matchLogPending = 0;
 static volatile LONG g_lastMatchVid = 0;
 static volatile LONG g_lastMatchPid = 0;
@@ -373,7 +352,6 @@ static volatile LONG g_addFailReason = 0;
 static volatile LONG g_addFailVid = 0;
 static volatile LONG g_addFailPid = 0;
 
-// API USBD resuelta una sola vez (compartida por todos los slots).
 struct UsbdApi {
     FnGetDeviceDescriptor pGetDevDesc;
     FnAddComplete         pAddComplete;
@@ -496,7 +474,6 @@ static bool CtrlTransfer(HidUsbSlot& s, u8 bmReq, u8 req, u16 wValue, u16 wIndex
                     Sleep(5);
                 }
             }
-            // Do not force-clear ctrlPending if USBD has not completed cancel yet.
             return false;
         }
         Sleep(5);
@@ -543,7 +520,6 @@ static bool SendInterruptOut(HidUsbSlot& s, const u8* payload, u16 len, DWORD ti
                     Sleep(5);
                 }
             }
-            // Do not force-clear outPending if USBD has not completed cancel yet.
             return false;
         }
         Sleep(5);
@@ -592,13 +568,10 @@ static void SubmitInterruptIn(HidUsbSlot& s, bool fromDpc) {
     }
 }
 
-// Callback en contexto DPC: solo copia el reporte a un ring y rearma.
 LONG Hid_OnInterruptComplete(void* trb, LONG status) {
     HidUsbSlot* s = SlotFromTrb(trb);
     if (!s) return 0;
 
-    // Marcar el callback como activo ANTES de soltar armed/inFlight: el
-    // watchdog y AdvanceClose deben esperar a que termine de leer rx/TRB.
     InterlockedIncrement(&s->cbDepth);
     InterlockedExchange(&s->armed, 0);
     InterlockedDecrement(&s->inFlight);
@@ -627,11 +600,9 @@ LONG Hid_OnInterruptComplete(void* trb, LONG status) {
             }
             InterlockedExchange(&s->lastReportMs, static_cast<LONG>(AnyLink_NowMs()));
         } else if (status != static_cast<LONG>(0xC0000120L)) {
-            // Error transitorio: no se hace I/O aqui; solo se cuenta.
             InterlockedIncrement(&s->dropped);
             const LONG errs = InterlockedIncrement(&s->errors);
             if (errs == 16) {
-                // Nada de CRT/Log en DPC: solo se marca para el hilo pasivo.
                 InterlockedExchange(&s->lastErrorStatus, status);
                 InterlockedExchange(&s->pendingErrorLog, 1);
             }
@@ -641,7 +612,6 @@ LONG Hid_OnInterruptComplete(void* trb, LONG status) {
             SubmitInterruptIn(*s, true);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        // Nunca propagar desde DPC.
     }
     InterlockedDecrement(&s->cbDepth);
     UsbdDpc_DrainFromDpc();
@@ -663,7 +633,7 @@ static bool ParseConfigurationForInterface(HidUsbSlot& s) {
         const u8 bType = cfg[off + 1];
         if (bLen < 2 || off + bLen > limit) break;
 
-        if (bType == 0x04u && bLen >= 9) { // INTERFACE
+        if (bType == 0x04u && bLen >= 9) {
             const u8 ifNum = cfg[off + 2];
             const u8 alt   = cfg[off + 3];
             const bool match = (ifNum == s.ifNum && alt == 0);
@@ -675,9 +645,9 @@ static bool ParseConfigurationForInterface(HidUsbSlot& s) {
                 s.subClass = cfg[off + 6];
                 s.protocol = cfg[off + 7];
             }
-        } else if (bType == 0x21u && bLen >= 9 && inTarget) { // HID descriptor
+        } else if (bType == 0x21u && bLen >= 9 && inTarget) {
             s.reportDescLen = ReadLe16(&cfg[off + 7]);
-        } else if (bType == 0x05u && bLen >= 7 && inTarget) { // ENDPOINT
+        } else if (bType == 0x05u && bLen >= 7 && inTarget) {
             const u8 ep = cfg[off + 2];
             const u8 attr = cfg[off + 3];
             const u16 maxPkt = static_cast<u16>(ReadLe16(&cfg[off + 4]) & 0x7FFu);
@@ -713,18 +683,13 @@ static void BuildDefaultName(HidUsbSlot& s) {
     s.name[sizeof(s.name) - 1] = '\0';
 }
 
-// Reporte de salida 0x01 del Switch Pro por USB. Debe llevar el cuerpo
-// completo de 48 bytes (contador, 8 de rumble, subcomando, argumento y
-// relleno). El firmware del Vader 4 Pro (y algunos Pro Controller) ignora
-// los reportes cortos de 11/12 bytes y sigue en modo de emparejamiento,
-// apagandose a los pocos segundos.
 static bool SendSwitchProSubcmdUsb(HidUsbSlot& s, u8 subcmd, u8 arg) {
     if (!s.device) return false;
     const u8 counter = static_cast<u8>(s.switchCounter++ & 0x0Fu);
     if (s.epOut != 0u) {
         u8 pkt[49];
         memset(pkt, 0, sizeof(pkt));
-        pkt[0] = 0x01u;        // report ID
+        pkt[0] = 0x01u;
         pkt[1] = counter;
         pkt[10] = subcmd;
         pkt[11] = arg;
@@ -740,9 +705,6 @@ static bool SendSwitchProSubcmdUsb(HidUsbSlot& s, u8 subcmd, u8 arg) {
     return CtrlTransfer(s, 0x21u, 0x09u, 0x0201u, s.ifNum, sizeof(body), s.ctrlData, 1000);
 }
 
-// Handshake USB del Switch Pro no bloqueante (#55): ejecuta el paso
-// indicado por SwitchProHandshakePolicy DESPUES de armar Interrupt IN, para
-// que el mando pueda vaciar sus respuestas 0x81 sin reiniciar el enlace USB.
 static void SendSwitchProRawPair(HidUsbSlot& s, u8 b0, u8 b1) {
     const u8 pkt[2] = { b0, b1 };
     if (s.epOut != 0u) {
@@ -762,9 +724,9 @@ static void ExecuteSwitchProHsAction(HidUsbSlot& s, int act, DWORD now) {
     } else if (act == SW_HS_ACT_SEND_04) {
         SendSwitchProRawPair(s, 0x80u, 0x04u);
     } else if (act == SW_HS_ACT_SEND_FULL_MODE) {
-        SendSwitchProSubcmdUsb(s, 0x48u, 0x01u); // habilitar vibracion
-        SendSwitchProSubcmdUsb(s, 0x03u, 0x30u); // input report mode: full 0x30
-        SendSwitchProSubcmdUsb(s, 0x30u, 0x01u); // LED jugador 1
+        SendSwitchProSubcmdUsb(s, 0x48u, 0x01u);
+        SendSwitchProSubcmdUsb(s, 0x03u, 0x30u);
+        SendSwitchProSubcmdUsb(s, 0x30u, 0x01u);
     }
 }
 
@@ -779,24 +741,20 @@ static void ServiceSwitchProHandshake(HidUsbSlot& s, DWORD now) {
     }
 }
 
-// Valve Steam Controller: desactiva Lizard Mode con Feature Reports reales.
-//  - 0x81 len 0: CLEAR_DIGITAL_MAPPINGS (quita teclado/raton emulados).
-//  - 0x87 len 6: LEFT_TRACKPAD_MODE=NONE (7), RIGHT_TRACKPAD_MODE=NONE (8).
-// El reporte de feature es de 64 bytes sin Report ID (wValue=0x0300).
 static bool SteamDisableLizard(HidUsbSlot& s) {
     if (!s.device || s.ep0 == 0) return false;
     if (s.vid != 0x28DEu || s.info.family != HID_FAMILY_STEAM) return false;
 
     memset(s.ctrlData, 0, 64u);
-    s.ctrlData[0] = 0x81u; // CLEAR_DIGITAL_MAPPINGS
+    s.ctrlData[0] = 0x81u;
     s.ctrlData[1] = 0x00u;
     const bool ok1 = CtrlTransfer(s, 0x21u, 0x09u, 0x0300u, s.ifNum, 64u, s.ctrlData, 300);
 
     memset(s.ctrlData, 0, 64u);
-    s.ctrlData[0] = 0x87u; // SET_SETTINGS_VALUES
-    s.ctrlData[1] = 0x06u; // 2 ajustes x 3 bytes
-    s.ctrlData[2] = 0x07u; s.ctrlData[3] = 0x00u; s.ctrlData[4] = 0x00u; // LEFT_TRACKPAD_MODE = NONE
-    s.ctrlData[5] = 0x08u; s.ctrlData[6] = 0x00u; s.ctrlData[7] = 0x00u; // RIGHT_TRACKPAD_MODE = NONE
+    s.ctrlData[0] = 0x87u;
+    s.ctrlData[1] = 0x06u;
+    s.ctrlData[2] = 0x07u; s.ctrlData[3] = 0x00u; s.ctrlData[4] = 0x00u;
+    s.ctrlData[5] = 0x08u; s.ctrlData[6] = 0x00u; s.ctrlData[7] = 0x00u;
     const bool ok2 = CtrlTransfer(s, 0x21u, 0x09u, 0x0300u, s.ifNum, 64u, s.ctrlData, 300);
 
     LogInfo("[HID-USB] Steam Controller (if=%u PID=0x%04X) Lizard OFF: clearMappings=%d trackpadsNone=%d.",
@@ -807,9 +765,6 @@ static bool SteamDisableLizard(HidUsbSlot& s) {
 static bool RunInitSequence(HidUsbSlot& s) {
     if (!s.device) return false;
 
-    // Abrir el endpoint de control (USBD_OpenDefaultEndpoint) serializado en el
-    // DPC de USBD (CPU 2) para no competir con AddDevice/RemoveDevice de otros
-    // mandos (p. ej. al cambiar PS5 -> Xbox Series S).
     if (s.ep0 == 0) {
         u32 openedEp0 = 0u;
         const long stEp0 = UsbdDpc_OpenDefaultEndpoint(s.device, &openedEp0);
@@ -821,7 +776,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
         s.ep0 = openedEp0;
     }
 
-    // 1) Descriptor de configuracion (cabecera + completo).
     memset(s.cfgBuf, 0, sizeof(s.cfgBuf));
     if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, 9, s.cfgBuf, 800)) {
         SetError(s, "GET config header fallo");
@@ -834,8 +788,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
     }
     const u16 want = (total < sizeof(s.cfgBuf)) ? total : static_cast<u16>(sizeof(s.cfgBuf));
     if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, want, s.cfgBuf, 1200)) {
-        // Reintento unico: algunos mandos que conmutan de modo (Flydigi,
-        // receptores 2.4G) tardan un instante en responder el config completo.
         Sleep(15);
         if (!CtrlTransfer(s, 0x80u, 0x06u, 0x0200u, 0, want, s.cfgBuf, 1200)) {
             SetError(s, "GET config full fallo");
@@ -848,8 +800,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
         return false;
     }
 
-    // 2) SET_CONFIGURATION(1) solo si el dispositivo no esta configurado ya
-    // (evita resetear interfaces hermanas en dispositivos compuestos).
     s.ctrlData[0] = 0u;
     const bool gotCfg = CtrlTransfer(s, 0x80u, 0x08u, 0x0000u, 0u, 1u, s.ctrlData, 400);
     if (!gotCfg || s.ctrlData[0] == 0u) {
@@ -897,16 +847,12 @@ static bool RunInitSequence(HidUsbSlot& s) {
         s.info.pid = s.pid;
         parsed = true;
     } else {
-        // 3) SET_IDLE(0) best effort (muchos mandos no lo soportan).
         CtrlTransfer(s, 0x21u, 0x0Au, 0x0000u, s.ifNum, 0, NULL, 600);
 
-        // 4) SET_PROTOCOL(1 = Report Protocol) si es un dispositivo boot.
         if (s.subClass == 0x01u) {
             CtrlTransfer(s, 0x21u, 0x0Bu, 0x0001u, s.ifNum, 0, NULL, 600);
         }
 
-        // 5) Report descriptor. Usar el wDescriptorLength del HID descriptor si
-        // esta disponible; para familias conocidas con layout fijo hay fallback.
         memset(s.repDesc, 0, sizeof(s.repDesc));
         u16 reqLen = s.reportDescLen;
         if (reqLen < 2u || reqLen > static_cast<u16>(sizeof(s.repDesc))) {
@@ -923,10 +869,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
             }
             parsed = Hid_ParseReportDescriptor(s.repDesc, descLen, s.info);
         }
-        // Valve Steam Controller (cable 1102 if2 / dongle 1142 if1..4): el
-        // descriptor vendor solo declara un blob de 64 bytes. El layout real
-        // es el protocolo Valve (reporte 0x01 subtipo Update) y se decodifica
-        // con familia fija. Las interfaces de teclado/raton ya se rechazaron.
         const bool steamIf = (s.vid == 0x28DEu) &&
             ((s.pid == 0x1102u && s.ifNum == 2u) ||
              (s.pid == 0x1142u && s.ifNum >= 1u && s.ifNum <= 4u));
@@ -952,11 +894,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
                     static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid),
                     static_cast<unsigned>(s.ifNum));
         }
-        // Receptores que se identifican como mando 360 con cable pero enumeran
-        // la entrada por HID: el descriptor no es un gamepad estandar, el
-        // reporte es el paquete XInput de 20 bytes (00 14 ...). Forzar ese
-        // layout solo para este ID; el mando 360 real nunca llega aqui porque
-        // su interfaz XInput nativa no se reclama.
         if (Hid_IsXbox360HidPad(s.vid, s.pid) &&
             (!parsed || s.info.kind != HID_KIND_GAMEPAD || s.info.fieldCount == 0u)) {
             memset(&s.info, 0, sizeof(s.info));
@@ -972,11 +909,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
             LogInfo("[HID-USB] slot %d: mando 360 por HID (%04X:%04X), layout XInput.",
                     SlotIndex(&s), static_cast<unsigned>(s.vid), static_cast<unsigned>(s.pid));
         }
-        // Flydigi Vader/Apex: interfaz HID vendor 2 con reporte propietario V1.
-        // El descriptor no expone Home ni los campos con usages estandar; se
-        // decodifica con la tabla conocida. En el modo XInput del mando
-        // (045E:028E) esta interfaz tambien existe y permite que el mando
-        // funcione en consolas cuyo driver XInput nativo es demasiado antiguo.
         const bool flydigiVendorIf =
             ((s.ifNum == 2u) &&
              ((s.vid == 0x04B4u && s.pid == 0x2412u) ||
@@ -1001,7 +933,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
             (!parsed || s.reportDescLen > static_cast<u16>(sizeof(s.repDesc)) ||
              (s.protocol == 0x01u && s.info.kind != HID_KIND_KEYBOARD && s.info.kind != HID_KIND_MULTI) ||
              (s.protocol == 0x02u && s.info.kind != HID_KIND_MOUSE && s.info.kind != HID_KIND_MULTI))) {
-            // Usar Boot Protocol (0) para teclados/ratones boot sin descriptor usable.
             CtrlTransfer(s, 0x21u, 0x0Bu, 0x0000u, s.ifNum, 0, NULL, 600);
             memset(&s.info, 0, sizeof(s.info));
             s.info.kind = (s.protocol == 0x01u) ? HID_KIND_KEYBOARD : HID_KIND_MOUSE;
@@ -1045,7 +976,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
         s.info.pid = s.pid;
     }
 
-    // 6) Abrir endpoint interrupt IN (y OUT opcional si existe) serializado en DPC USBD.
     u32 openedEpIn = 0u;
     const NTSTATUS st = static_cast<NTSTATUS>(UsbdDpc_OpenEndpoint(
         s.device, kEpTypeInterrupt, s.epAddr, s.maxPkt, s.interval, &openedEpIn));
@@ -1068,12 +998,8 @@ static bool RunInitSequence(HidUsbSlot& s) {
         }
     }
 
-    // 6b) Inicializacion por familia DESPUES de abrir los endpoints.
     if (s.info.family == HID_FAMILY_STEAM) {
         s.steamCfgMs = AnyLink_NowMs();
-        // Cable: el mando ya esta activo; desactivar Lizard de inmediato.
-        // Dongle: cada interfaz 1..4 puede estar vacia; se envia al recibir
-        // el primer reporte real de su mando (ServiceSlot).
         if (s.pid == 0x1102u) {
             if (SteamDisableLizard(s)) s.steamLizardDone = 1u;
         }
@@ -1091,9 +1017,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
             SendInterruptOut(s, kXinputLedP1, 3u, 500);
         }
     } else if (Hid_FamilyNeedsUsbHandshake(s.info.family)) {
-        // #55: NO enviar 80 02 / 80 04 antes de armar Interrupt IN; los clones
-        // Switch Pro (NexiGo NS32) vacian su respuesta 0x81 sobre EP IN y se
-        // reinician si nadie la lee. La maquina no bloqueante corre tras armar IN.
         s.switchFull = 0u;
         s.switchFullRetries = 0u;
         s.switchHsState = SW_HS_WAIT_INIT;
@@ -1109,17 +1032,12 @@ static bool RunInitSequence(HidUsbSlot& s) {
         }
         LogInfo("[HID-USB] slot %d: handshake DS3 0xF4 %s.",
                 SlotIndex(&s), ok ? "OK" : "sin respuesta (se continua)");
-        // sixpair: grabar el BD_ADDR del adaptador BT como maestro del DualShock 3.
-        // El DS3 no es descubrible en un escaneo normal: hay que escribirle la
-        // direccion del host por USB (HID SET_REPORT feature 0xF5) para que luego
-        // pague a esta consola por Bluetooth. Sin esto solo funciona por cable.
         {
             u8 localBd[6];
             if (BtDriver_GetLocalBdAddr(localBd)) {
                 u8 pair[8];
                 pair[0] = 0x01u;
                 pair[1] = 0x00u;
-                // sixpair envia la MAC en el orden legible AA:BB:CC:DD:EE:FF.
                 pair[2] = localBd[5];
                 pair[3] = localBd[4];
                 pair[4] = localBd[3];
@@ -1166,9 +1084,6 @@ static bool RunInitSequence(HidUsbSlot& s) {
         memset(&s.pad, 0, sizeof(s.pad));
         s.pad.hat = 0xFF;
         s.pad.battery = 0xFF;
-        // Los slots vacios del dongle Steam y los Switch Pro durante handshake
-        // no deben publicarse como mandos validos hasta recibir un reporte real
-        // (evita duplicacion fantasma P2..P4 en bucles de reconexion, #55).
         s.pad.valid = SwitchProHandshakePolicy::ShouldStartPadValid(s.info.family) ? 1u : 0u;
     }
 
@@ -1207,9 +1122,6 @@ struct CloseLockGuard {
 };
 
 static void QuarantineSlotOnStuckClose(HidUsbSlot& s, const char* why) {
-    // Fail-closed: NUNCA llamar a UsbdRemoveDeviceComplete mientras haya TRBs
-    // vivos o endpoints sin cerrar (corrompe listas de USBD y congela la consola
-    // al conectar el siguiente mando). Dejamos s.used=1 para no reutilizar DMA.
     LogError("[HID-USB] slot %d en cuarentena durante cierre (%s; in=%ld cb=%ld out=%ld ctrl=%ld ep=%08X/%08X/%08X).",
              SlotIndex(&s), why ? why : "timeout",
              static_cast<long>(InterlockedCompareExchange(&s.inFlight, 0, 0)),
@@ -1464,7 +1376,7 @@ static void DecodePendingReports(HidUsbSlot& s) {
                     InterlockedExchange(&s.guideLatched, 1);
                 }
                 s.prevGuide = guideNow;
-                InterlockedIncrement(&s.padSeq);   // seqlock: impar mientras se escribe
+                InterlockedIncrement(&s.padSeq);
                 __lwsync();
                 memcpy(&s.pad, &st, sizeof(st));
                 __lwsync();
@@ -1491,10 +1403,6 @@ static void DecodePendingReports(HidUsbSlot& s) {
     }
 }
 
-// Watchdog de rearme: re-somete el URB SOLO si se perdio el callback
-// (armed=0 e inFlight=0). Un URB de interrupcion pendiente es normal: espera
-// a que el mando envie su siguiente reporte, asi que no se cancela ni se
-// pone el slot en cuarentena por "no reports" (eso fue un falso positivo).
 static void ServiceWatchdog(HidUsbSlot& s, DWORD now) {
     if (InterlockedCompareExchange(&s.ready, 0, 0) == 0) return;
     if (InterlockedCompareExchange(&s.removing, 0, 0) != 0) return;
@@ -1593,9 +1501,9 @@ static void ServiceSlotNotifications(HidUsbSlot& s) {
 
 static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
     if (s.rumbleDisabled != 0u) return;
-    if (s.info.family == HID_FAMILY_STEAM) return; // haptics Valve aun no soportadas; no enviar output generico
+    if (s.info.family == HID_FAMILY_STEAM) return;
     if (s.info.family == HID_FAMILY_FLYDIGI &&
-        InterlockedCompareExchange(&s.reports, 0, 0) == 0) return; // aun sin saber V1/V2
+        InterlockedCompareExchange(&s.reports, 0, 0) == 0) return;
     if (InterlockedCompareExchange(&s.ready, 0, 0) == 0) return;
     if (InterlockedCompareExchange(&s.removing, 0, 0) != 0) return;
     if (s.info.kind != HID_KIND_GAMEPAD && s.info.kind != HID_KIND_MULTI) return;
@@ -1648,7 +1556,7 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
         u8 buf[32];
         memset(buf, 0, sizeof(buf));
         buf[0] = 0x05u;
-        buf[1] = 0x07u; // MOTOR (0x01) | LED (0x02) | LED_BLINK (0x04)
+        buf[1] = 0x07u;
         buf[4] = right8;
         buf[5] = left8;
         if (pl == 0u)      { buf[6] = 0x00u; buf[7] = 0x00u; buf[8] = 0x40u; }
@@ -1660,7 +1568,6 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
             viaStr = sent ? "INT_OUT" : "INT_OUT->CTRL";
         }
         if (!sent) {
-            // Si no hay EP OUT o falla Interrupt OUT, usar SET_REPORT(0x05).
             sent = CtrlTransfer(s, 0x21u, 0x09u, 0x0205u, s.ifNum, 32u, buf, 250);
             if (s.epOut == 0u) viaStr = "CTRL";
         }
@@ -1670,11 +1577,11 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
         memset(buf, 0, sizeof(buf));
         buf[0] = 0x02u;
         buf[1] = (s.ps5FwVersion != 0u && s.ps5UseVibV2 != 0u) ? 0x02u : 0x03u;
-        buf[2] = 0x14u; // lightbar color (0x04) | player LEDs (0x10)
+        buf[2] = 0x14u;
         buf[3] = right8;
         buf[4] = left8;
         buf[39] = static_cast<u8>(((s.ps5UseVibV2 != 0u || s.ps5FwVersion == 0u) ? 0x04u : 0x00u) | 0x02u);
-        buf[42] = 0x02u; // DS_OUTPUT_LIGHTBAR_SETUP_LIGHT_OUT
+        buf[42] = 0x02u;
         static const u8 kPs5PlayerLeds[4] = { 0x04u, 0x0Au, 0x15u, 0x1Bu };
         buf[44] = kPs5PlayerLeds[pl & 3u];
         if (pl == 0u)      { buf[45] = 0x00u; buf[46] = 0x00u; buf[47] = 0x40u; }
@@ -1686,7 +1593,6 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
             viaStr = sent ? "INT_OUT" : "INT_OUT->CTRL";
         }
         if (!sent) {
-            // Si no hay EP OUT o falla Interrupt OUT, usar SET_REPORT(0x02).
             sent = CtrlTransfer(s, 0x21u, 0x09u, 0x0202u, s.ifNum, 48u, buf, 250);
             if (s.epOut == 0u) viaStr = "CTRL";
         }
@@ -1733,7 +1639,6 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
     } else if (s.info.family == HID_FAMILY_FLYDIGI) {
         attempted = true;
         if (s.flydigiV2 == 2u) {
-            // Flydigi V2 propietario (SDL3): [03][5A][A5][12][06][L][R][00][00][00]
             u8 rumb[10] = { 0x03u, 0x5Au, 0xA5u, 0x12u, 0x06u, left8, right8, 0x00u, 0x00u, 0x00u };
             if (s.epOut != 0u) {
                 sent = SendInterruptOut(s, rumb, 10u, 150);
@@ -1743,7 +1648,6 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
                 viaStr = "CTRL";
             }
         } else if (s.flydigiV2 == 1u) {
-            // Direwolf 4 V2: [00][08][00][LT][RT][00][00][00]
             u8 rumb[8] = { 0x00u, 0x08u, 0x00u, left8, right8, 0x00u, 0x00u, 0x00u };
             if (s.epOut != 0u) {
                 sent = SendInterruptOut(s, rumb, 8u, 150);
@@ -1753,7 +1657,6 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
                 viaStr = "CTRL";
             }
         } else {
-            // Vader/Apex V1: salida HID 0x05 0x0F LT RT 0 0.
             u8 rumb[6] = { 0x05u, 0x0Fu, left8, right8, 0x00u, 0x00u };
             if (s.epOut != 0u) {
                 sent = SendInterruptOut(s, rumb, 6u, 150);
@@ -1764,9 +1667,6 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
             }
         }
     } else if (Hid_IsXbox360HidPad(s.vid, s.pid) && s.epOut != 0u) {
-        // Clones 045E:028E/02B8 que enumeran por HID (Fantech WGP12, iPega):
-        // mandar LED de jugador y rumble con el protocolo XInput, para evitar
-        // que todos los LEDs queden encendidos y la vibracion no funcione.
         attempted = true;
         if (pl != s.lastPlayer) {
             u8 led[3] = { 0x01u, 0x03u, static_cast<u8>(0x06u + pl) };
@@ -1776,9 +1676,6 @@ static void ServiceSlotRumble(HidUsbSlot& s, DWORD now) {
         sent = SendInterruptOut(s, rumb, 8u, 150);
         viaStr = "INT_OUT";
     } else if (s.epOut != 0u) {
-        // Generic / 8BitDo / DirectInput USB gamepad fallback when an Interrupt OUT
-        // endpoint is exposed. Guarded on nonzero target so initial bind never sends
-        // an unsolicited packet to DInput Hitbox PCBs; disabled after 3 failures.
         if (left != 0u || right != 0u || s.lastLeftMotor != 0u || s.lastRightMotor != 0u) {
             attempted = true;
             u8 rumb[8] = { 0x00u, 0x08u, 0x00u, left8, right8, 0x00u, 0x00u, 0x00u };
@@ -1987,7 +1884,7 @@ static void FillStatus(HidUsbSlot& s, HidUsbStatus& out) {
     out.brand = s.info.brand;
     out.model = s.info.model;
     out.hidProtocol = s.info.protocol;
-    out.transport = 1; // HID por USB
+    out.transport = 1;
     out.ifNum = s.ifNum;
     out.protocol = s.protocol;
     out.epAddr = s.epAddr;
@@ -2034,7 +1931,6 @@ static void HidWorkerLoop() {
         __try {
             ServiceAllSlots();
 
-            // Log de telemetria cada 15 s si hay algun dispositivo.
             const DWORD now = AnyLink_NowMs();
             if (now - lastLog > 15000u) {
                 lastLog = now;
@@ -2067,7 +1963,7 @@ static DWORD WINAPI HidWorkerProc(LPVOID /*param*/) {
     return 0;
 }
 
-} // namespace
+}
 
 bool HidUsb_Initialize() {
     if (InterlockedCompareExchange(&g_initialized, 1, 0) != 0) return true;
@@ -2080,10 +1976,6 @@ bool HidUsb_Initialize() {
         memset(&g_api, 0, sizeof(g_api));
         g_audioNoteIdx = 0;
         g_initialized = 1;
-        // Respetar la configuracion desde el primer match: si la captura esta
-        // activada, un mando presente en el arranque debe reclamarse durante
-        // la enumeracion (antes solo se activaba despues y habia que
-        // desconectarlo/reconectarlo). Si esta desactivada, nunca se reclama.
         g_enabled = g_wantEnabled;
         g_genericMode = g_wantGeneric;
         g_generation = 0;
@@ -2137,7 +2029,6 @@ void HidUsb_Shutdown() {
     __try {
         InterlockedExchange(&g_shuttingDown, 1);
         InterlockedExchange(&g_workerRunning, 0);
-        // Esperar a que el hilo HID termine completamente ANTES de tocar closeStage/TRBs.
         if (g_workerThread) {
             WaitForSingleObject(g_workerThread, 2000);
             CloseHandle(g_workerThread);
@@ -2172,13 +2063,11 @@ void HidUsb_Shutdown() {
         InterlockedExchange(&g_initialized, 0);
         InterlockedExchange(&g_shuttingDown, 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        // Nunca propagar en shutdown.
     }
 }
 
 void HidUsb_TickPassive() {
     __try {
-        // Si no se pudo crear el hilo HID, todo el trabajo se hace aqui.
         if (g_workerThread == NULL) {
             ServiceAllSlots();
         }
@@ -2194,7 +2083,7 @@ bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc) {
         if (InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) return false;
 
         if (ifDesc[0] < 9u || ifDesc[1] != 0x04u) return false;
-        if (ifDesc[3] != 0u) return false;             // Alternate Setting 0
+        if (ifDesc[3] != 0u) return false;
 
         const UsbDeviceDescriptor* dd = reinterpret_cast<const UsbDeviceDescriptor*>(devDesc);
         if (dd->bLength < sizeof(UsbDeviceDescriptor)) return false;
@@ -2202,9 +2091,6 @@ bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc) {
         const u16 vid = ReadLe16(reinterpret_cast<const u8*>(&dd->idVendor));
         const u16 pid = ReadLe16(reinterpret_cast<const u8*>(&dd->idProduct));
 
-        // La captura HID (g_enabled) controla si se reclama el dispositivo.
-        // Con la configuracion por defecto (hid_enabled=1) los mandos conocidos
-        // se reclaman; si el usuario la desactiva, se dejan al driver nativo.
         if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0) return false;
         const bool isXinput = (ifDesc[5] == 0xFFu && ifDesc[6] == 0x5Du && ifDesc[7] == 0x01u);
         const bool isXid    = (ifDesc[5] == 0x58u && ifDesc[6] == 0x42u);
@@ -2218,8 +2104,6 @@ bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc) {
             return false;
         }
 
-        // USBD puede consultar la misma interfaz varias veces antes de
-        // AddDevice; no duplicar la entrada pendiente.
         if (HasFreshMatch(vid, pid, ifDesc[2])) return true;
 
         const u8 sub = ifDesc[6];
@@ -2237,9 +2121,6 @@ bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc) {
             }
         }
 
-        // Limite de slots: dongle + mando por cable + teclado/raton. Si esta
-        // lleno se deja el dispositivo al driver nativo y se avisa (nunca se
-        // bloquea el bus ni se expulsa a otro mando).
         PurgeExpiredMatches();
         if ((BusySlotCount() + PendingMatchCount()) >= HID_USB_MAX_SLOTS) {
             InterlockedExchange(&g_slotLimitPending, 1);
@@ -2319,7 +2200,6 @@ void HidUsb_AddDevice(void* device) {
     __try {
         if (!device || !g_api.pAddComplete) return;
 
-        // Reservar el primer slot libre (sin tocar I/O en el callback).
         for (int i = 0; i < HID_USB_MAX_SLOTS; ++i) {
             if (InterlockedCompareExchange(&g_slots[i].used, 1, 0) == 0) {
                 slot = &g_slots[i];
@@ -2470,9 +2350,6 @@ void HidUsb_AddDevice(void* device) {
         ReleaseMatch(match);
         match = NULL;
 
-        // NO se hace I/O aqui: AddDevice corre a DISPATCH_LEVEL. El endpoint de
-        // control (USBD_OpenDefaultEndpoint) se abre en RunInitSequence (hilo
-        // pasivo). Si falla, ReleaseSlotOnFailure limpia el slot.
         InterlockedExchange(&slot->attached, 1);
         InterlockedExchange(&slot->needInit, 1);
         g_api.pAddComplete(device, STATUS_SUCCESS);

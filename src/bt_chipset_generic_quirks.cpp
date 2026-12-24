@@ -8,7 +8,6 @@
 namespace {
 
 bool IsActions(u16 vid, u16 pid) {
-    // Actions Semiconductor ATS2851 (Linux btusb: 10d7:b012).
     if (vid == 0x10D7u && (pid == 0xB012u || pid == 0xB013u || pid == 0xB015u)) return true;
     return false;
 }
@@ -24,27 +23,18 @@ bool IsCsr(const BtChipsetContext* ctx) {
     return false;
 }
 
-// Carga opcional para dongle.ini (familia generic con firmware=...). Usa el
-// protocolo Realtek 0xFC20 en streaming solo si el usuario lo pidio de forma
-// explicita en dongle.ini; el resto de chips zero-firmware no toca 0xFC20.
-// Si no hay override, acepta como ultimo respaldo el firmware legado
-// bt_<vid>_<pid>_fw.bin que instaladores antiguos dejaban en firmware\.
 bool LoadGenericOverride(BtChipsetContext* ctx) {
     if (!ctx) return false;
-    const char* selected = (ctx->fwOverride && ctx->fwOverride[0]) ? ctx->fwOverride : NULL;
+    const char* selected = NULL;
     char legacy[48];
     legacy[0] = '\0';
     char path[320], root[260];
     bool found = false;
-    if (selected) {
-        found = FwStore_FindFirmware(ctx->appsDir, selected, path, sizeof(path), root, sizeof(root));
-    } else {
-        _snprintf(legacy, sizeof(legacy) - 1u, "bt_%04x_%04x_fw.bin",
-                  static_cast<unsigned>(ctx->vendorId), static_cast<unsigned>(ctx->productId));
-        legacy[sizeof(legacy) - 1u] = '\0';
-        found = FwStore_FindFirmware(ctx->appsDir, legacy, path, sizeof(path), root, sizeof(root));
-        if (found) selected = legacy;
-    }
+    _snprintf(legacy, sizeof(legacy) - 1u, "bt_%04x_%04x_fw.bin",
+              static_cast<unsigned>(ctx->vendorId), static_cast<unsigned>(ctx->productId));
+    legacy[sizeof(legacy) - 1u] = '\0';
+    found = FwStore_FindFirmware(ctx->appsDir, legacy, path, sizeof(path), root, sizeof(root));
+    if (found) selected = legacy;
     if (!selected) {
         ctx->firmwareState = BTC_FW_NOT_NEEDED;
         ctx->firmwareRequired = false;
@@ -109,11 +99,11 @@ bool LoadGenericOverride(BtChipsetContext* ctx) {
     return true;
 }
 
-} // namespace
+}
 
 bool BtGeneric_Match(const BtChipsetContext* ctx) {
     (void)ctx;
-    return true; // ultimo recurso de seleccion
+    return true;
 }
 
 void BtGeneric_ApplyQuirks(BtChipsetContext* ctx) {

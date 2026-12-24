@@ -1,5 +1,4 @@
 #include "usb_hci_core.h"
-#include "dongle_ini.h"
 
 #include <string.h>
 
@@ -9,25 +8,18 @@ struct HciAllowEntry {
     u16 vid;
     u16 pid;
     u32 quirks;
-    u8  familyHint; // 0 generico, 1 CSR, 2 Realtek, 3 Broadcom, 4 Intel, 5 Barrot
+    u8  familyHint;
     const char* name;
 };
 
-// Allowlist mantenida de dongles que pueden enumerar con clase vendor-specific
-// 0xFF o como compuesto. Los VID:PID de bt_chipset_db tambien se aceptan via
-// IsKnownBtAdapter(); aqui van los que aun no estan en esa tabla.
 const HciAllowEntry kAllow[] = {
-    // Realtek RTL8761B/BU (clase 0xFF o compuestos en algunos clones/rebrands)
     { 0x0BDA, 0x8771, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, 2, "Realtek RTL8761B/BU (0BDA:8771)" },
     { 0x2B89, 0x6275, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, 2, "UGREEN Bluetooth 5.0 RTL8761BU (2B89:6275)" },
     { 0x0BDA, 0xB00C, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, 2, "Realtek RTL8761BU (0BDA:B00C)" },
-    // CSR 4.0 mini clones
     { 0x0A12, 0x0001, BT_QUIRK_CSR_FAKE_CLONE | BT_QUIRK_FIXUP_BUFFER_SIZE |
                       BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, 1, "CSR8510 / clone 4.0 (0A12:0001)" },
-    // Acciones/Barrot conocidos con interfaz vendor
     { 0x33FA, 0x0001, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, 5, "Barrot BR8041/BR8651 (33FA:0001)" },
     { 0x33FA, 0x0010, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, 5, "Barrot BR8554 (33FA:0010)" },
-    // Actions ATS2851 (10D7:B012) - firmware en ROM, limites conservadores.
     { 0x10D7, 0xB012, BT_QUIRK_ACTIONS_ATS2851 | BT_QUIRK_FIXUP_BUFFER_SIZE |
                       BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, 0, "Actions ATS2851 (10D7:B012)" },
 };
@@ -56,7 +48,6 @@ static void ConsiderInterface(const HciUsbIfInfo& cur, u16 vid, u16 pid,
     if (!classMatch && !allowMatch) return;
     if (!cur.hasIntrIn) return;
     if (!classMatch && allowMatch) {
-        // Guard: la interfaz abierta desde allowlist debe tener todos los endpoints HCI.
         if (!cur.hasBulkIn || !cur.hasBulkOut) return;
     }
     if (wantIf != 0xFFu && cur.interfaceNumber != wantIf) return;
@@ -79,14 +70,11 @@ static void ConsiderInterface(const HciUsbIfInfo& cur, u16 vid, u16 pid,
     }
 }
 
-} // namespace
+}
 
 bool HciUsb_IsAllowlistedAdapter(u16 vid, u16 pid) {
     if (vid == 0x045Eu) return false;
     if (FindAllowEntry(vid, pid) != NULL) return true;
-    // dongle.ini (cache cargado en worker) permite dongles raros 0xFF/compuestos.
-    if (DongleIni_IsKnownCached(vid, pid)) return true;
-    // Tabla base de chipsets conocidos (CSR/Realtek/Broadcom/Intel/Barrot/...).
     return IsKnownBtAdapter(vid, pid);
 }
 
@@ -94,8 +82,6 @@ u32 HciUsb_AllowlistQuirks(u16 vid, u16 pid) {
     u32 q = 0u;
     const HciAllowEntry* e = FindAllowEntry(vid, pid);
     if (e) q |= e->quirks;
-    DongleIniProfile dp;
-    if (DongleIni_FindCached(vid, pid, &dp)) q |= dp.quirks;
     return q;
 }
 
@@ -104,10 +90,8 @@ bool HciUsb_IsExcludedInterface(u16 vid, u16 pid, u8 devClass, u8 devSub, u8 dev
                                 bool allowMicrosoftHidOrXid) {
     (void)devSub; (void)devProto; (void)ifSub; (void)ifProto;
     if (vid == 0x045Eu && !allowMicrosoftHidOrXid) return true;
-    // Mass Storage y hubs nunca se reclaman como HCI.
     if (devClass == 0x08u || ifClass == 0x08u) return true;
     if (devClass == 0x09u || ifClass == 0x09u) return true;
-    // Interfaces que pertenecen a los otros drivers de AnyLink (HID/Audio).
     if (ifClass == 0x03u || ifClass == 0x01u) return true;
     if (devClass == 0x01u || devClass == 0x09u) return true;
     return false;
@@ -215,20 +199,20 @@ bool HciUsb_ParseConfigDescriptor(const u8* cfg, u16 len, u16 vid, u16 pid,
 u32 HciUsb_CommandTimeoutMs(u16 opcode, u32 quirks, u32 overrideMs) {
     u32 t = 800u;
     switch (opcode) {
-        case 0x0C03u: // HCI_Reset
+        case 0x0C03u:
             t = 2000u;
             break;
-        case 0x1001u: // Read_Local_Version
-        case 0x1009u: // Read_BD_ADDR
-        case 0x1005u: // Read_Buffer_Size
+        case 0x1001u:
+        case 0x1009u:
+        case 0x1005u:
             t = 1200u;
             break;
-        case 0x0405u: // Create_Connection
-        case 0x0406u: // Disconnect
-        case 0x0409u: // Accept_Connection_Request
+        case 0x0405u:
+        case 0x0406u:
+        case 0x0409u:
             t = 1800u;
             break;
-        case 0x0401u: // Inquiry
+        case 0x0401u:
             t = 2500u;
             break;
         default:
@@ -239,7 +223,6 @@ u32 HciUsb_CommandTimeoutMs(u16 opcode, u32 quirks, u32 overrideMs) {
         if (t > 4500u) t = 4500u;
     }
     if (opcode == 0xFC20u) {
-        // Descarga de firmware: siempre margen amplio.
         if (overrideMs > 3000u && overrideMs < 10000u) t = overrideMs;
         else t = 3000u;
     } else if (overrideMs >= 100u) {
@@ -270,12 +253,10 @@ void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen,
             if (r->skipBytes > 0u) break;
             continue;
         }
-        // Relleno de ceros al inicio cuando no hay un paquete parcial pendiente.
         if (r->len == 0u) {
             while (pos < chunkLen && chunk[pos] == 0x00u) ++pos;
             if (pos >= chunkLen) break;
         }
-        // Llenar el reensamblador con lo que quepa de este bloque.
         if (r->len < cap) {
             u16 room = static_cast<u16>(cap - r->len);
             u16 avail = static_cast<u16>(chunkLen - pos);
@@ -284,13 +265,10 @@ void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen,
             r->len = static_cast<u16>(r->len + take);
             pos = static_cast<u16>(pos + take);
         }
-        // Extraer todos los paquetes ACL completos disponibles.
         while (r->len >= 4u) {
             const u16 handleFlags = Le16(r->buf);
             const u16 aclLen = Le16(r->buf + 2u);
             if (handleFlags == 0u && aclLen == 0u) {
-                // Relleno de ceros de una transferencia USB corta (USBD rellena
-                // hasta el tamano solicitado). No es un paquete corrupto.
                 if (!HciCore_AllZero(r->buf, r->len)) ++r->droppedBad;
                 r->len = 0u;
                 break;
@@ -321,12 +299,10 @@ void HciUsb_AclReasmFeed(HciUsbAclReassembler* r, const u8* chunk, u16 chunkLen,
             if (remain > 0u) memmove(r->buf, r->buf + total, remain);
             r->len = remain;
         }
-        // Restos de 1..3 ceros de relleno: descartarlos sin contarlos como error.
         if (r->len > 0u && r->len < 4u && HciCore_AllZero(r->buf, r->len)) {
             r->len = 0u;
         }
         if (r->len == cap && pos < chunkLen) {
-            // Un paquete que no cabe jamás en el buffer: evitar bucle infinito.
             ++r->droppedBad;
             r->len = 0u;
             break;
@@ -343,7 +319,6 @@ void HciUsb_EvtReasmReset(HciUsbEvtReassembler* r) {
 void HciUsb_EvtReasmFeed(HciUsbEvtReassembler* r, const u8* chunk, u16 chunkLen,
                          HciUsbEvtEmitFn emit, void* ctx) {
     if (!r || !chunk || chunkLen == 0u) return;
-    // Descartar relleno de ceros al inicio cuando no hay evento pendiente.
     if (r->len == 0u) {
         while (chunkLen > 0u && chunk[0] == 0x00u) {
             ++chunk;
@@ -360,9 +335,6 @@ void HciUsb_EvtReasmFeed(HciUsbEvtReassembler* r, const u8* chunk, u16 chunkLen,
     memcpy(r->buf + r->len, chunk, chunkLen);
     r->len = static_cast<u16>(r->len + chunkLen);
 
-    // Un byte 0x00 aislado entre eventos era relleno de un chunk corto; si se
-    // dejaba en el acumulador desalineaba el siguiente evento (evBad). Se
-    // descartan ceros iniciales en cualquier iteracion, no solo al empezar.
     while (r->len >= 1u) {
         if (r->buf[0] == 0x00u) {
             const u16 remainZero = static_cast<u16>(r->len - 1u);

@@ -1,9 +1,5 @@
 #pragma once
 
-// Politicas puras A2DP (compartidas con tests host):
-// - guard anti HCI_Create_Connection duplicado sobre un MAC con ACL/AVDTP/HID activo;
-// - transicion de titulo con silencio SBC valido y RTP/timestamp continuo;
-// - telemetria ligera periodica mientras stream=1.
 #include <stdint.h>
 
 static const uint32_t A2DP_TITLE_SILENCE_PAUSE_MS = 4500u;
@@ -12,8 +8,6 @@ static const uint32_t A2DP_SBC_SAMPLES_PER_FRAME = 128u;
 static const uint32_t A2DP_MAX_SILENCE_FRAMES = 8u;
 
 struct A2dpDuplicateConnectPolicy {
-    // Nunca paginar (HCI_Create_Connection) a un MAC que ya tiene ACL/AVDTP o
-    // un HID conectado/pendiente: evita cancelar el stream con CancelOrDisconnect.
     static bool ShouldBlock(bool sameActiveAcl, bool samePendingAcl,
                             bool samePendingHid, bool hidConnectedSameMac) {
         return sameActiveAcl || samePendingAcl || samePendingHid || hidConnectedSameMac;
@@ -32,8 +26,6 @@ struct A2dpTitleTransitionPolicy {
         return !execLoaded;
     }
 
-    // Durante la pausa se envia SBC de silencio valido al mismo ritmo: mantiene
-    // AVDTP y el RTP/timestamp continuo sin depender de AVDTP SUSPEND del sink.
     static bool UseSilenceSbc(bool inTitlePause) {
         return inTitlePause;
     }

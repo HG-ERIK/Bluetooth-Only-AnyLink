@@ -3,10 +3,8 @@
 #include "bt_hid.h"
 #include "usb_bt_driver.h"
 
-// Opcodes HCI Fase 2.3 (host-order; enviados en wire como Little-Endian vía BT_LE16)
 static const u16 HCI_OP_CREATE_CONNECTION        = 0x0405u;
 static const u16 HCI_OP_DISCONNECT               = 0x0406u;
-// Cancela un page saliente cuando el dispositivo inicia la conexion entrante.
 static const u16 HCI_OP_CREATE_CONNECTION_CANCEL = 0x0408u;
 static const u16 HCI_OP_ACCEPT_CONN_REQ          = 0x0409u;
 static const u16 HCI_OP_LINK_KEY_REQ_REPLY       = 0x040Bu;
@@ -28,7 +26,6 @@ static const u16 HCI_OP_WRITE_LINK_SUPERVISION_TO = 0x0C37u;
 static const u16 HCI_OP_WRITE_SSP_MODE           = 0x0C56u;
 static const u16 HCI_OP_READ_BUFFER_SIZE         = 0x1005u;
 
-// Eventos HCI de enlace, seguridad y energía
 static const u8 HCI_EVT_CONN_COMPLETE            = 0x03u;
 static const u8 HCI_EVT_CONN_REQ                 = 0x04u;
 static const u8 HCI_EVT_DISCONN_COMPLETE         = 0x05u;
@@ -39,7 +36,7 @@ static const u8 HCI_EVT_CMD_STATUS               = 0x0Fu;
 static const u8 HCI_EVT_HARDWARE_ERROR           = 0x10u;
 static const u8 HCI_EVT_ROLE_CHANGE              = 0x12u;
 static const u8 HCI_EVT_NUM_COMPLETED_PACKETS    = 0x13u;
-static const u8 HCI_EVT_MODE_CHANGE              = 0x14u; // 0x14 = Mode Change en Core Spec 7.7.20
+static const u8 HCI_EVT_MODE_CHANGE              = 0x14u;
 static const u8 HCI_EVT_PIN_CODE_REQ             = 0x16u;
 static const u8 HCI_EVT_LINK_KEY_REQ             = 0x17u;
 static const u8 HCI_EVT_LINK_KEY_NOTIFY          = 0x18u;
@@ -49,7 +46,6 @@ static const u8 HCI_EVT_IO_CAP_RSP               = 0x32u;
 static const u8 HCI_EVT_USER_CONF_REQ            = 0x33u;
 static const u8 HCI_EVT_SIMPLE_PAIRING_COMPLETE  = 0x36u;
 
-// L2CAP Signaling / PSM / Local CIDs sin colisión (rango 0x0050+)
 static const u16 L2CAP_CID_SIGNALING             = 0x0001u;
 static const u16 L2CAP_PSM_SDP                   = 0x0001u;
 static const u16 L2CAP_PSM_AVDTP                 = 0x0019u;
@@ -71,7 +67,6 @@ static const u16 L2CAP_SCID_AVDTP_SIG            = 0x0051u;
 static const u16 L2CAP_SCID_AVDTP_MEDIA          = 0x0052u;
 static const u16 L2CAP_SCID_SDP_IN               = 0x0053u;
 
-// Señalización AVDTP 1.3 (PSM=0x0019)
 static const u8 AVDTP_SIG_DISCOVER               = 0x01u;
 static const u8 AVDTP_SIG_GET_CAPABILITIES       = 0x02u;
 static const u8 AVDTP_SIG_SET_CONFIGURATION      = 0x03u;
@@ -90,13 +85,13 @@ static const u8 AVDTP_MSG_RESPONSE_REJECT        = 0x03u;
 
 #pragma pack(push, 1)
 struct HciAclHeader {
-    u16 handleFlagsLe; // (handle & 0x0FFF) | (pb << 12) | (bc << 14) en LE
-    u16 dataLenLe;     // longitud de carga L2CAP en LE
+    u16 handleFlagsLe;
+    u16 dataLenLe;
 };
 
 struct L2capHeader {
-    u16 lenLe;         // longitud de payload tras cabecera L2CAP en LE
-    u16 cidLe;         // Channel ID en LE
+    u16 lenLe;
+    u16 cidLe;
 };
 
 struct L2capSigHeader {
@@ -140,7 +135,7 @@ enum BtConnState {
     BT_CONN_A2DP_STREAMING,
     BT_CONN_FAILED,
     BT_CONN_HFP_ACTIVE,
-    BT_CONN_HID_DETECTED   // periferico HID BT: HIDP es Fase 2, no se toca A2DP
+    BT_CONN_HID_DETECTED
 };
 
 enum AvdtpStage {
@@ -163,8 +158,6 @@ struct BtStackTransport {
                            unsigned int timeoutMs);
 };
 
-// Base Fase 2.3: conexión ACL, seguridad PIN/SSP, L2CAP SDP+AVDTP, señalización AVDTP
-// y envío de tramas RTP/SBC por Bulk OUT.
 class BtStack {
 public:
     BtStack();
@@ -173,9 +166,7 @@ public:
     void ResetHidState();
     void BindTransport(const BtStackTransport& transport);
     void SetControllerBufferLimits(u16 maxAclDataLen, u16 totalAclPackets);
-    // Calidad de audio A2DP: 0 = ruta validada (SBC joint, bp38), 1 = HQ.
     void SetAudioQuality(u8 quality);
-    // BLE experimental (opt-in): escaneo LE. No afecta a BR/EDR si está off.
     void SetBleEnabled(bool enabled);
     bool IsBleEnabled() const { return m_bleEnabled; }
     void SetStoredLinkKey(const u8 bdAddr[6], const u8 linkKey[16]);
@@ -194,8 +185,6 @@ public:
     void OnHciEvent(const u8* evt, u16 len);
     void OnAclPacket(const u8* data, u16 len);
     void Tick(u32 elapsedMs);
-    // Marca si hay un HCI_Inquiry BR/EDR activo para que el escaneo BLE no se
-    // solape ni compita por la radio/ACL.
     void SetInquiryActive(bool active);
     bool IsInquiryActive() const { return m_brInquiryActive; }
     bool IsAudioBusy() const {
@@ -204,7 +193,6 @@ public:
                m_state == BT_CONN_AVDTP_SIGNALING;
     }
 
-    // Envía tramas SBC empaquetadas en RTP/AVDTP por el canal L2CAP Media (Bulk OUT).
     bool SendA2dpMediaPacket(const u8* sbcFrames, u16 sbcBytes, u8 frameCount, u32 pcmSamples);
 
     BtConnState GetState() const { return m_state; }
@@ -230,7 +218,6 @@ public:
     const char* GetTargetMac() const { return m_target.macStr; }
     const char* GetTargetName() const { return m_target.name; }
 
-    // Puentes Multi-ACL para Fase 2 BT HID (no interfieren con A2DP/HFP)
     bool SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payload, u16 payloadLen);
     bool SendL2capConnReqOnHandle(u16 aclHandle, u16 psm, u16 scid);
     bool SendL2capConnRspOnHandle(u16 aclHandle, u8 sigId, u16 dcid, u16 scid, u16 result, u16 status);

@@ -6,12 +6,6 @@
 
 class AudioCapture;
 
-// ---------------------------------------------------------------------------
-// Fase 2: Bluetooth HID (SDP UUID 0x1124 + L2CAP PSM 0x0011/0x0013 + HIDP).
-// Estado 100% estatico (sin malloc), totalmente independiente de A2DP/AVDTP
-// para que un mando BT pueda convivir con auriculares BT sin cortar el audio.
-// ---------------------------------------------------------------------------
-
 static const int BT_HID_MAX_SLOTS    = 4;
 static const u16 L2CAP_PSM_HID_CTRL  = 0x0011u;
 static const u16 L2CAP_PSM_HID_INTR  = 0x0013u;
@@ -36,7 +30,7 @@ void BtHid_BindTransport(const BtHidTransport& tr);
 bool BtHid_HasFreeSlot();
 bool BtHid_IsHandle(u16 aclHandle);
 bool BtHid_GetAddrByHandle(u16 aclHandle, u8 outBdAddr[6]);
-int  BtHid_SlotByMac(const char* macStr); // -1 = not connected
+int  BtHid_SlotByMac(const char* macStr);
 bool BtHid_IsMacConnected(const char* macStr);
 bool BtHid_WantsEncryption(u16 aclHandle);
 
@@ -55,12 +49,10 @@ void BtHid_Tick(u32 elapsedMs);
 bool BtHid_GetSlotMetaByAddr(const u8 bdAddr[6], char* outName, int nameCap, u32& outCod);
 bool BtHid_ConsumePairedDevice(u8 outBdAddr[6], char outMac[18], char outName[64], u32& outCod);
 
-// Consulta segura para XInput virtual y Manager IPC.
 bool BtHid_GetSlotGamepadState(u32 index, HidPadState& out);
 bool BtHid_IsSlotReadyWithData(u32 index);
 u32  BtHid_GetDeviceCount();
 bool BtHid_ConsumeSlotGuidePressed(u32 index);
 void BtHid_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx);
-// Audio por jack DS4 por Bluetooth (experimental): SBC 32 kHz en el informe 0x11.
 u32  BtHid_DisconnectAll();
 u32  BtHid_DisconnectMac(const char* macStr);

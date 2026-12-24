@@ -64,24 +64,7 @@ bool BtChipset_VerifyPostReset(BtChipsetContext* ctx) {
     return true;
 }
 
-static bool NameIs(const char* a, const char* b) {
-    if (!a || !b) return false;
-    while (*a && *b) {
-        char ca = *a++; char cb = *b++;
-        if (ca >= 'A' && ca <= 'Z') ca = static_cast<char>(ca - 'A' + 'a');
-        if (cb >= 'A' && cb <= 'Z') cb = static_cast<char>(cb - 'A' + 'a');
-        if (ca != cb) return false;
-    }
-    return *a == '\0' && *b == '\0';
-}
-
-const BtChipsetOps* BtChipset_Select(const BtChipsetContext* ctx, const char* familyOverride) {
-    if (familyOverride && familyOverride[0] != '\0') {
-        if (NameIs(familyOverride, "realtek") || NameIs(familyOverride, "btrtl")) return &kBtChipsetRealtek;
-        if (NameIs(familyOverride, "csr") || NameIs(familyOverride, "actions") ||
-            NameIs(familyOverride, "barrot") || NameIs(familyOverride, "generic") ||
-            NameIs(familyOverride, "generic_quirks")) return &kBtChipsetGenericQuirks;
-    }
+const BtChipsetOps* BtChipset_Select(const BtChipsetContext* ctx) {
     if (!ctx) return &kBtChipsetGenericQuirks;
     if (kBtChipsetRealtek.match(ctx)) return &kBtChipsetRealtek;
     return &kBtChipsetGenericQuirks;

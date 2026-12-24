@@ -61,9 +61,6 @@ extern "C" {
 
 namespace {
 
-// Raices conocidas; Hdd1:/Hdd:/Usb0..3: se traducen a \Device\... dentro de
-// FwStore_Open, por lo que funciona aunque los hilos de sistema no resuelvan
-// letras de unidad.
 const char* const kFwRoots[] = {
     "Hdd1:\\Apps\\AnyLink 360",
     "Hdd:\\Apps\\AnyLink 360",
@@ -195,7 +192,7 @@ static LONG OpenFileNtStatus(const char* rawPath, bool asDirectory, HANDLE* outH
     return lastSt;
 }
 
-} // namespace
+}
 
 const char* FwStore_GetRootsLabel() {
     return "Hdd1:/Hdd:/Usb0-3:/Usb:/IntMu:";
@@ -429,21 +426,3 @@ bool FwStore_FindFirmware(const char* appsDir, const char* name,
     return FwStore_FindAnyFirmware(appsDir, single, 1, NULL, outPath, outCap, outRoot, rootCap);
 }
 
-bool FwStore_FindFileInApps(const char* appsDir, const char* name,
-                            char* outPath, size_t outCap) {
-    if (!name || name[0] == '\0' || !outPath || outCap == 0u) return false;
-    for (int i = -1; i < static_cast<int>(sizeof(kFwRoots) / sizeof(kFwRoots[0])); ++i) {
-        const char* root = (i < 0)
-            ? ((appsDir && appsDir[0] != '\0') ? appsDir : NULL)
-            : kFwRoots[i];
-        if (!root || root[0] == '\0') continue;
-        _snprintf(outPath, outCap, "%s\\%s", root, name);
-        outPath[outCap - 1u] = '\0';
-        FwFile probe;
-        if (FwStore_Open(outPath, &probe)) {
-            FwStore_Close(&probe);
-            return true;
-        }
-    }
-    return false;
-}

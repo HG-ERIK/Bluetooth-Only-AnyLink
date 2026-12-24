@@ -35,7 +35,6 @@ void BleLink_Reset() {
 }
 
 static bool HciCmdAccepted(const u8* evt, u16 len) {
-    // Command Complete (0x0E) o Command Status (0x0F): status en evt[5].
     if (!evt || len < 6u) return false;
     if (evt[0] != 0x0Eu && evt[0] != 0x0Fu) return false;
     return evt[5] == 0x00u;
@@ -44,27 +43,22 @@ static bool HciCmdAccepted(const u8* evt, u16 len) {
 void BleLink_StartScan() {
     if (!g_sendHciCmd) return;
 
-    // Legacy scan only: la conexion se abre con LE_Create_Connection legacy.
-    // Mezclar Extended Scan con conexion legacy provoca Command Disallowed en
-    // el controlador (issue #46/#48). Ademas usamos filter_duplicates=0 para
-    // recibir tanto ADV_IND (UUID 0x1812) como SCAN_RSP (nombre "Xbox ...").
     g_extended = false;
     u8 params[7];
-    params[0] = 0x01u; // active scan
-    params[1] = 0x60u; // interval 60 ms (0x0060 * 0.625)
+    params[0] = 0x01u;
+    params[1] = 0x60u;
     params[2] = 0x00u;
-    params[3] = 0x30u; // window 30 ms (0x0030)
+    params[3] = 0x30u;
     params[4] = 0x00u;
-    params[5] = 0x00u; // public address
-    params[6] = 0x00u; // accept all
+    params[5] = 0x00u;
+    params[6] = 0x00u;
 
     u8 disable[2] = { 0x00u, 0x00u };
-    u8 enable[2]  = { 0x01u, 0x00u }; // enable, NO filter duplicates (recibir SCAN_RSP)
+    u8 enable[2]  = { 0x01u, 0x00u };
 
     if (g_sendWait) {
         u8 evt[32];
         u16 evtLen = 0;
-        // Asegurar scan apagado antes de reconfigurar parametros (evita 0x0C).
         g_sendWait(HCI_OP_LE_SET_SCAN_ENABLE, disable, sizeof(disable), evt, sizeof(evt), &evtLen, 800u);
         evtLen = 0;
         if (!g_sendWait(HCI_OP_LE_SET_SCAN_PARAMS, params, sizeof(params), evt, sizeof(evt), &evtLen, 1200u) ||
@@ -149,8 +143,6 @@ static bool IsInterestingBleController(const BleAdvInfo& a) {
 }
 
 static void UpsertFound(const BleAdvInfo& a) {
-    // Buscar siempre primero si ya existe para deduplicar paquetes repetidos
-    // (filter_duplicates=0) y fusionar ADV_IND + SCAN_RSP incluso con la tabla llena.
     int existing = -1;
     for (int i = 0; i < g_foundCount; ++i) {
         if (g_found[i].addrType == a.addrType &&
@@ -160,10 +152,6 @@ static void UpsertFound(const BleAdvInfo& a) {
         }
     }
     if (existing >= 0) {
-        // El nombre suele llegar en el Scan Response, en un anuncio distinto
-        // al de la direccion. No pisar un nombre ya conocido con un anuncio
-        // sin nombre (el codigo anterior hacia justo eso y se perdia el
-        // "Xbox ...").
         BleAdvInfo& cur = g_found[existing];
         const bool newName = a.hasName && a.name[0] != '\0';
         const bool oldName = cur.hasName && cur.name[0] != '\0';
@@ -181,8 +169,6 @@ static void UpsertFound(const BleAdvInfo& a) {
         g_found[g_foundCount++] = a;
         return;
     }
-    // Si la tabla esta llena de beacons genericos y llega un mando HID/Xbox,
-    // reemplazar la primera entrada no interesante para no perder el mando.
     if (IsInterestingBleController(a)) {
         for (int i = 0; i < g_foundCount; ++i) {
             if (!IsInterestingBleController(g_found[i])) {
@@ -201,10 +187,6 @@ bool BleLink_OnHciEvent(const u8* evt, u16 len) {
     const u8 num = evt[3];
     u16 off = 4;
     if (sub == LE_SUBEVT_EXT_ADV_REPORT) {
-        // HCI LE Extended Advertising Report (subevent 0x0D):
-        // eventType(2), addrType(1), addr(6), primary(1), secondary(1),
-        // sid(1), txPower(1), rssi(1), periodic(2), directType(1),
-        // directAddr(6), dataLen(1), data...
         for (u8 i = 0; i < num && off + 24u <= len; ++i) {
             const u8* r = evt + off;
             const u8 dataLen = r[23];
@@ -224,7 +206,6 @@ bool BleLink_OnHciEvent(const u8* evt, u16 len) {
     }
 
     for (u8 i = 0; i < num && off + 1 < len; ++i) {
-        // [eventType][addrType][addr6][dataLen][data...][rssi]
         if (off + 9 > len) break;
         const u8 dataLen = evt[off + 8];
         if (off + 9u + dataLen + 1u > len) break;

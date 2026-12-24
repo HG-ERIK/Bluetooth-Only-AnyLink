@@ -9,8 +9,6 @@ BtHciTransport::BtHciTransport() : m_ready(false) {
 }
 
 bool BtHciTransport::SendHciCommand(u16 opcode, const u8* params, u8 paramLen) {
-    // Paquete estándar HCI Command (Little-Endian en USB-HCI, manejado explícitamente
-    // en PowerPC Big-Endian para evitar errores de endianness).
     u8 packet[260];
     packet[0] = static_cast<u8>(opcode & 0xFF);
     packet[1] = static_cast<u8>((opcode >> 8) & 0xFF);

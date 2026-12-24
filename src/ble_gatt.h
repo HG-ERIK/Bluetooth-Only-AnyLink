@@ -2,28 +2,17 @@
 
 #include "bt_chipset_db.h"
 
-// ---------------------------------------------------------------------------
-// BLE GATT experimental (HID over GATT / HOGP).
-//
-// Solo protocolo: no habla HCI ni toca el stack BR/EDR. Se usa desde
-// ble_link.cpp y se prueba en host con tests/ble_gatt_host_test.cpp.
-// ---------------------------------------------------------------------------
-
 struct BleAdvInfo {
     u8  addr[6];
     u8  addrType;
     signed char rssi;
     bool hasName;
     char name[32];
-    bool hasHidService; // UUID 0x1812
+    bool hasHidService;
 };
 
-// Parsea los AD structures de un advertising report (sin cabecera HCI).
 bool Ble_ParseAdvData(const u8* data, u8 len, BleAdvInfo& out);
 
-// Parse de un LE Advertising Report (subevento 0x02) ya sin el byte 0x3E/len.
-
-// ATT (little-endian).
 enum BleAttOp {
     BLE_ATT_ERROR_RSP        = 0x01,
     BLE_ATT_MTU_REQ          = 0x02,
@@ -53,12 +42,6 @@ size_t Ble_AttBuildReadReq(u8* out, u16 handle);
 size_t Ble_AttBuildWriteReq(u8* out, u16 handle, const u8* value, u16 len);
 size_t Ble_AttBuildWriteCmd(u8* out, u16 handle, const u8* value, u16 len);
 
-// Cliente GATT mínimo para el servicio HID (0x1812):
-//   - MTU exchange
-//   - descubrir servicio HID
-//   - descubrir características (Report 0x2A4D / Report Map 0x2A4B)
-//   - escribir CCCD de Report (asume valueHandle+1)
-//   - leer Report Map y enganchar notificaciones
 class BleGattClient {
 public:
     typedef void (*SendFn)(const u8* pdu, u16 len);

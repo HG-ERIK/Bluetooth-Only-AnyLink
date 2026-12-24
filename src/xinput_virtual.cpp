@@ -37,11 +37,6 @@ extern "C" {
 
 namespace {
 
-// Valores verificados por HidDriver360: XAM registra el dispositivo virtual
-// con estos UID/contexto y el kernel XInputdReadState recibe el contexto.
-// Mismos identificadores que hiddriver360: el emulador de Xbox clasica (XeFu)
-// reconoce los mandos virtuales con contextos 0x10000005..0x10000008. Con
-// 0x10000008..0x1000000B el pad funcionaba en Xbox 360 pero XeFu no lo veia.
 static const DWORD kCtxBase     = 0x10000005u;
 static const DWORD kVirtualUid  = 0xA7553952u;
 static const DWORD kBindAddr17559 = 0x816D9060u;
@@ -57,7 +52,6 @@ typedef int   (*XamUserBindDeviceCallback_t)(DWORD uid, DWORD ctx, BYTE category
                                              BYTE disconnect, BYTE* outUser);
 typedef VOID  (*XamInputSendXenonButtonPress_t)(DWORD dwUserIndex);
 
-// Compatibilidad: builds retail conocidos con ABI USBD/XAM estable.
 bool IsSupportedKernelBuild(WORD build) {
     switch (build) {
         case 17559: case 17511: case 17489: case 17349: case 17150: case 16747:
@@ -69,7 +63,6 @@ bool IsSupportedKernelBuild(WORD build) {
     }
 }
 
-// Igual que XINPUT_CAPABILITIES_EX del kernel (3 DWORD extra).
 #pragma pack(push, 4)
 struct XInputCapsExK {
     BYTE             Type;
@@ -121,7 +114,7 @@ struct XvSlot {
 static XvSlot g_vslots[kMaxXvSlots];
 static volatile LONG g_available = 0;
 static CRITICAL_SECTION g_xamBindLock;
-static volatile LONG g_xamBindLockState = 0; // 0=uninit, 1=initing, 2=ready
+static volatile LONG g_xamBindLockState = 0;
 
 static void EnsureXamBindLock() {
     if (InterlockedCompareExchange(&g_xamBindLockState, 1, 0) == 0) {
@@ -134,9 +127,6 @@ static void EnsureXamBindLock() {
     }
 }
 
-// Per-hook lock-free thread reentrancy guard (max 8 concurrent threads per hook).
-// Separate tables per hook prevent nested XAM -> kernel calls (e.g. XamInputGetState
-// calling XInputdReadState on the same thread) from colliding with each other.
 struct ReentGuardTable {
     volatile LONG tids[8];
 };
@@ -174,26 +164,14 @@ static void LeaveGuard(ReentGuardTable& tbl, int slot) {
         InterlockedExchange(&tbl.tids[slot], 0);
     }
 }
-// Se activa si el trampolin original lanzo una excepcion (prueba de estabilidad).
 static volatile LONG g_hookFault = 0;
 static volatile LONG g_enabled = 1;
 static volatile LONG g_bindFailLogged = 0;
-// 1 = compatibilidad con Stealth Servers (no encadenar hooks ajenos).
 static volatile LONG g_safeHooks = 1;
-// 1 = instalar XInputdReadState (kernel). 0 = solo ruta XAM.
 static volatile LONG g_kernelHooks = 1;
-// Aviso unico si la firma del bind cambia en caliente.
 static volatile LONG g_bindInvalidLogged = 0;
-// 1 = el titulo actual esta en la lista de excepciones: no se sirve el pad
-// virtual. Los hooks siguen instalados (dejan pasar el mando nativo).
 static volatile LONG g_titleBlocked = 0;
-// 1 = titulo actual = emulador Xenon Fusion (juegos Xbox clasica,
-// 0xFFFE07D2). Se relaja el hook XAM (no debe pisar el camino de XeFu) y se
-// aceptan los contextos virtuales 0x10000005..7 que usa el emulador, igual
-// que hiddriver360.
 static volatile LONG g_ogTitleMode = 0;
-// Diagnostico pasivo: el hook de kernel solo incrementa este contador (sin
-// logs ni llamadas al sistema dentro del hook); Xv_Tick imprime el aviso.
 static volatile LONG g_ogServedReads = 0;
 static volatile LONG g_ogServedLogged = 0;
 static volatile LONG g_ogSetStateStored = 0;
@@ -275,8 +253,6 @@ static TrampolineHookRecord g_hookGetCaps;
 static TrampolineHookRecord g_hookGetCapsStd;
 static TrampolineHookRecord g_hookGetState;
 
-// Stubs ejecutables (.text) de 32 words (128B) donde InstallChainedTrampoline
-// construye el trampolin hacia el codigo original. Primer opcode unico (ICF).
 static __declspec(naked) void Stub_XamInputGetState() {
     __emit(0x60000014); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000);
     __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000);
@@ -332,9 +308,6 @@ static __declspec(naked) void Stub_XamInputGetCaps() {
     __emit(0x60000000); __emit(0x60000000); __emit(0x60000000); __emit(0x60000000);
 }
 
-// Deadzone escalada: al salir del centro se reescala a todo el recorrido.
-// Restar el deadzone sin reescalar (version anterior) perdia ~18% del rango y
-// hacia que los sticks se sintieran duros/imprecisos.
 static short ApplyDeadzone(short v, short dz) {
     if (dz <= 0) return v;
     const int range = 32767 - dz;
@@ -354,9 +327,6 @@ static const short kStickDeadzone = 3000;
 
 static void FillGamepadFromPad(XINPUT_GAMEPAD& dst, const HidPadState& st, int /*slotIdx*/) {
     memset(&dst, 0, sizeof(dst));
-    // Mantener 0x0400 (Guide) en el estado que ve XAM: permite que el HUD
-    // detecte pulsacion prolongada (menu de apagado/reinicio) ademas del
-    // XamInputSendXenonButtonPress de flanco. Los juegos lo ignoran.
     dst.wButtons      = static_cast<WORD>(st.buttons & 0xFFFFu);
     dst.bLeftTrigger  = st.leftTrigger;
     dst.bRightTrigger = st.rightTrigger;
@@ -387,14 +357,6 @@ static bool FlagsAllowGamepad(DWORD flags) {
     return (types == 0u) || ((types & 0x01u) != 0u);
 }
 
-// Kernel state reader detour: serves virtual contexts (0x10000005..0x10000008).
-// CRITICAL BARRIER: a synthetic context must NEVER reach xboxkrnl!XInputdReadState.
-//
-// Igual que hiddriver360: este hook debe ser minimo y seguro dentro de XeFu
-// (juegos Xbox clasica). NO llamar a LogInfo/fopen, EnterCriticalSection,
-// GetCurrentThreadId ni MmIsAddressValid aqui dentro: XeFu puede invocar
-// XInputdReadState en un contexto donde esas llamadas cuelgan/bugcheckean la
-// consola (anillo rojo). Solo se leen/escriben estructuras del pad y contadores.
 static LONG Hook_XInputdReadState(DWORD ctx, DWORD* pkt, XINPUT_GAMEPAD* pad, DWORD* unk) {
     const bool virtualCtx =
         (ctx >= kCtxBase && ctx < kCtxBase + static_cast<DWORD>(kMaxXvSlots));
@@ -435,7 +397,6 @@ static LONG Hook_XInputdReadState(DWORD ctx, DWORD* pkt, XINPUT_GAMEPAD* pad, DW
     return result;
 }
 
-// Intercepts BEFORE XAM for virtual players so XAM never passes synthetic contexts to kernel.
 static DWORD Hook_XamInputSetState(DWORD user, DWORD flags, XINPUT_VIBRATION* vib,
                                    BYTE amp, BYTE freq, BYTE off) {
     if (vib && !MmIsAddressValid(vib)) return ERROR_DEVICE_NOT_CONNECTED;
@@ -477,9 +438,6 @@ static DWORD Hook_XamInputSetState(DWORD user, DWORD flags, XINPUT_VIBRATION* vi
             result = ERROR_DEVICE_NOT_CONNECTED;
         }
     }
-    // anyUser: si XAM original no tiene mando nativo, usar el pad virtual.
-    // En modo OG (XeFu) ademas se redirige al primer pad virtual activo si
-    // XeFu pide la vibracion con otro indice de usuario sin mando nativo.
     if (entered && allowPad && result != ERROR_SUCCESS &&
         InterlockedCompareExchange(&g_titleBlocked, 0, 0) == 0 &&
         (anyUser || ogMode)) {
@@ -511,7 +469,7 @@ static void FillVirtualCapsEx(XInputCapsExK* caps) {
     memset(caps, 0, sizeof(*caps));
     caps->Type    = XINPUT_DEVTYPE_GAMEPAD;
     caps->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
-    caps->Flags   = 0x0001u; // XINPUT_CAPS_FFB_SUPPORTED
+    caps->Flags   = 0x0001u;
     caps->Gamepad.wButtons = 0xF3FFu;
     caps->Gamepad.bLeftTrigger = 0xFFu;
     caps->Gamepad.bRightTrigger = 0xFFu;
@@ -539,7 +497,6 @@ static void FillVirtualCapsStd(XINPUT_CAPABILITIES* caps) {
     caps->Vibration.wRightMotorSpeed = 0xFF00u;
 }
 
-// CapabilitiesEx (xam@685): intercepts BEFORE XAM for virtual players.
 static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, void* capsPtr) {
     if (capsPtr && !MmIsAddressValid(capsPtr)) return ERROR_DEVICE_NOT_CONNECTED;
 
@@ -586,7 +543,6 @@ static DWORD Hook_XamInputGetCapabilitiesEx(DWORD unk, DWORD user, DWORD flags, 
     return result;
 }
 
-// Standard XInput capabilities (XamInputGetCapabilities, xam@400).
 static DWORD Hook_XamInputGetCapabilities(DWORD user, DWORD flags, XINPUT_CAPABILITIES* caps) {
     if (caps && !MmIsAddressValid(caps)) return ERROR_DEVICE_NOT_CONNECTED;
 
@@ -640,19 +596,13 @@ static bool ValidateBindSignature(DWORD addr) {
         !MmIsAddressValid(reinterpret_cast<PVOID>(const_cast<u32*>(p + 2)))) {
         return false;
     }
-    // Firma verificada por BT360/HidDriver360 en 17559 (y 17489 devkit).
     return (p[0] == 0x7C8B2378u && p[1] == 0x7CA42B78u && p[2] == 0x54CA063Fu);
 }
 
-// Revalida la firma antes de CADA bind/unbind: si un Stealth Server u otra
-// actualizacion parchea XAM despues del arranque, no se llama codigo cambiado.
 static bool BindFunctionStillValid() {
     return g_bind != NULL && ValidateBindSignature(reinterpret_cast<DWORD>(g_bind));
 }
 
-// Localiza XamUserBindDeviceCallback: primero las direcciones verificadas y,
-// si no, un escaneo por firma en el rango de xam.xex (como BT360). Asi un solo
-// build cubre 17559, 17489 y otras revisiones sin compilar variantes.
 static DWORD FindBindCallback() {
     if (ValidateBindSignature(kBindAddr17559)) return kBindAddr17559;
     if (ValidateBindSignature(kBindAddr17489)) return kBindAddr17489;
@@ -667,13 +617,6 @@ static DWORD FindBindCallback() {
     return 0u;
 }
 
-// XamInputGetState (xam@401): works both alongside kernel bind AND standalone
-// (handles XUSER_INDEX_ANY 0xFF and unbound P1 with zero official controllers).
-
-// Un puerto sin mando real puede devolver ERROR_SUCCESS con paquete 0 y todo a
-// cero (estado "fantasma"). Un mando fisico, aunque este en reposo, siempre
-// incrementa dwPacketNumber. Solo en ese caso se permite que un pad virtual
-// ocupe el puerto; la ocupacion real se decide ademas con capacidades.
 static bool StateLooksInactive(const XINPUT_STATE& st) {
     if (st.dwPacketNumber != 0u) return false;
     return st.Gamepad.wButtons == 0u &&
@@ -686,10 +629,6 @@ static bool StateLooksInactive(const XINPUT_STATE& st) {
 }
 
 static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state) {
-    // XAM usa state == NULL como consulta de conexion. Si el original no
-    // conoce el pad virtual (bind no disponible / bind soltado al cambiar de
-    // titulo), sintetizamos ERROR_SUCCESS para que menus como XBGuard y los
-    // juegos no crean que no hay mando.
     if (!state) {
         int reentSlot = -1;
         const bool entered = EnterGuard(g_reentGetState, reentSlot);
@@ -710,10 +649,6 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
         return result;
     }
     if (!MmIsAddressValid(state)) return ERROR_DEVICE_NOT_CONNECTED;
-    // XeFu (juegos Xbox clasica) lee el mando virtual por la ruta original de
-    // XAM -> xboxkrnl!XInputdReadState (nuestro hook de kernel), igual que
-    // hiddriver360. El hook de XamInputGetState se deja pasar tal cual en OG
-    // para no interferir con la entrada de XeFu.
     if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0) {
         __try {
             return g_origGetState ? g_origGetState(user, flags, state)
@@ -741,7 +676,6 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
                     HidPadState chosenPad;
                     memset(&chosenPad, 0, sizeof(chosenPad));
 
-                    // Pass 1: prefer any active virtual controller that currently has input.
                     for (int i = 0; i < kMaxXvSlots; ++i) {
                         if (InterlockedCompareExchange(&g_vslots[i].active, 0, 0) == 0) continue;
                         if (InterlockedCompareExchange(&g_vslots[i].user, 0, 0) < 0) continue;
@@ -753,8 +687,6 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
                         }
                     }
 
-                    // Pass 2: if no physical controller responded, still report our
-                    // lowest-index virtual controller (e.g. P1) as connected.
                     if (chosen < 0) {
                         const int firstV = FindSlotByUser(0xFFu);
                         if (firstV >= 0 && GetSourcePadState(firstV, chosenPad)) {
@@ -771,9 +703,6 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
             } else {
                 const int v = FindSlotByUser(user);
                 if (v >= 0) {
-                    // Un estado fantasma (SUCCESS + paquete 0 + todo a cero) o un
-                    // fallo siempre se reemplaza por el pad virtual, aunque el
-                    // bind este activo. Asi el mando no "muere" al entrar al juego.
                     if (result != ERROR_SUCCESS || StateLooksInactive(*state)) {
                         HidPadState st;
                         if (GetSourcePadState(v, st)) {
@@ -827,9 +756,6 @@ static DWORD Hook_XamInputGetState(DWORD user, DWORD flags, XINPUT_STATE* state)
     return result;
 }
 
-// Ocupacion real de un puerto. Se consulta el estado nativo y se descarta el
-// estado "fantasma" (SUCCESS con paquete 0 y todo a cero), que es un puerto sin
-// mando. Si no hubiera getstate, se usa XamInputGetCapabilities original.
 static bool PortHasNativeController(DWORD user) {
     if (user >= 4u) return false;
     XamInputGetState_t probeFn = g_origGetState ? g_origGetState : g_pfnGetState;
@@ -865,8 +791,6 @@ static void FindFreeUser(DWORD& outUser, int skipSlot) {
     }
 }
 
-// Foto de puertos ocupados por mandos FISICOS antes de tocar XAM. Se usa para
-// no rechazar el puerto que XAM acaba de asignar a nuestro propio pad virtual.
 static void ProbeNativeOccupancy(bool occupied[4], int skipSlot) {
     for (int u = 0; u < 4; ++u) occupied[u] = false;
     if (!g_origGetState && !g_pfnGetState) return;
@@ -919,10 +843,6 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
     if (g_bind) {
         BYTE assigned = 0xFF;
         const int st = Xv_CallXamBind(vs.uid, vs.ctx, 0u, 0u, &assigned);
-        // Como hiddriver360: si XAM deja un indice de usuario valido en
-        // `assigned`, el bind es util aunque el valor de retorno no sea 0
-        // (algunas revisiones de XAM devuelven otro valor en exito). Si no
-        // escribe ningun indice, queda en 0xFF y se usa la ruta XAM.
         if (assigned < 4u &&
             !physOccupied[assigned] && FindSlotByUser(assigned, v) < 0) {
             if (st != 0) {
@@ -969,8 +889,6 @@ static bool BindSlot(int v, u8 srcType, u8 srcSlot) {
     return true;
 }
 
-// Prueba de estabilidad antes de tocar el kernel: el trampolin universal debe
-// responder sin excepcion. Si falla, NO se instala el bind de XInputdReadState.
 static bool ValidateUniversalHook() {
     if (!g_pfnGetState || !g_origGetState) return false;
     InterlockedExchange(&g_hookFault, 0);
@@ -1002,7 +920,7 @@ static void UnbindSlot(int v) {
     InterlockedExchange(&vs.prevGuide, 0);
     const LONG wasBound = InterlockedExchange(&vs.bound, 0);
     if (g_bind && wasBound != 0 && u >= 0 && BindFunctionStillValid()) {
-        BYTE dummy = 0xFF; // XAM escribe aqui: NUNCA pasar NULL
+        BYTE dummy = 0xFF;
         Xv_CallXamBind(vs.uid, vs.ctx, 0u, 1u, &dummy);
     }
     const DWORD nowMs = AnyLink_NowMs();
@@ -1016,17 +934,14 @@ static void UnbindAllVirtualPads() {
     }
 }
 
-} // namespace
+}
 
 bool Xv_Initialize() {
-    // States: 0 = uninit, 1 = initializing, 2 = ready, -1 = failed.
     if (InterlockedCompareExchange(&g_available, 1, 0) != 0) {
         return InterlockedCompareExchange(&g_available, 0, 0) == 2;
     }
 
     __try {
-        // Si la inyeccion esta desactivada, NO se instala ningun hook de entrada.
-        // Esto mantiene la consola 100% estable cuando no se usan mandos HID.
         if (InterlockedCompareExchange(&g_enabled, 0, 0) == 0) {
             LogInfo("[XV] Inyeccion desactivada por configuracion; no se instalan hooks de entrada.");
             InterlockedExchange(&g_available, -1);
@@ -1036,7 +951,6 @@ bool Xv_Initialize() {
         const WORD build = (IsMemoryAddressValid(XboxKrnlVersion) ? XboxKrnlVersion->Build : 0);
         const bool knownKernel = IsSupportedKernelBuild(build);
         if (!knownKernel) {
-            // Fail-closed: no se parchea XAM/kernel en builds no verificados.
             LogError("[XV] Kernel %u no verificado; inyeccion XInput omitida por seguridad.",
                      static_cast<unsigned>(build));
             InterlockedExchange(&g_available, -1);
@@ -1081,7 +995,6 @@ bool Xv_Initialize() {
         const bool kernelHooks = (InterlockedCompareExchange(&g_kernelHooks, 0, 0) != 0);
         bool bound = false;
 
-        // Path 1: kernel XInputdReadState@486 + XamUserBindDeviceCallback
         if (!kernelHooks) {
             LogInfo("[XV] Kernel XInputdReadState disabled; using XAM hooks.");
         }
@@ -1093,8 +1006,6 @@ bool Xv_Initialize() {
                     LogInfo("[XV] Hook ajeno en XInputdReadState@486; intentando encadenar trampoline seguro.");
                 }
                 if (readTarget) {
-                    // Publish trampoline pointer BEFORE patching target so any concurrent
-                    // caller entering Hook_XInputdReadState immediately sees g_origRead != NULL.
                     g_origRead = reinterpret_cast<XInputdReadState_t>(Stub_XInputdReadState);
                     __lwsync();
                     if (InstallChainedTrampoline(readTarget, reinterpret_cast<void*>(Hook_XInputdReadState),
@@ -1127,9 +1038,6 @@ bool Xv_Initialize() {
             }
         }
 
-        // Path 2 (ALWAYS installed alongside Path 1 when safe): XamInputGetState@401.
-        // Ensures real P1 works independently even with zero official controllers AND
-        // fixes XUSER_INDEX_ANY (0xFF) across Aurora, dashboard, and games.
         bool xamGetStateOk = false;
         if (getStateTarget && safeHooks && HasForeignHookAt(getStateTarget)) {
             LogInfo("[XV] Hook ajeno en XamInputGetState@401; intentando encadenar trampoline seguro.");
@@ -1158,7 +1066,6 @@ bool Xv_Initialize() {
             return false;
         }
 
-        // Rumble & Capabilities hooks (shared by both Path 1 and Path 2).
         if (setTarget && safeHooks && HasForeignHookAt(setTarget)) {
             LogInfo("[XV] Hook ajeno en XamInputSetState@402; intentando encadenar trampoline seguro.");
         }
@@ -1248,8 +1155,6 @@ void Xv_Tick() {
         return;
     }
 
-    // Diagnostico pasivo (fuera de los hooks): si el hook de kernel sirvio el
-    // pad virtual en modo Xbox clasico, avisar una vez desde el hilo principal.
     if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0 &&
         InterlockedCompareExchange(&g_ogServedReads, 0, 0) > 0 &&
         InterlockedCompareExchange(&g_ogServedLogged, 1, 0) == 0) {
@@ -1265,7 +1170,6 @@ void Xv_Tick() {
                 InterlockedCompareExchange(&g_ogLastRight, 0, 0));
     }
 
-    // 1) Desvincular slots virtuales cuyo origen USB o BT se desconecto.
     for (int v = 0; v < kMaxXvSlots; ++v) {
         XvSlot& vs = g_vslots[v];
         if (InterlockedCompareExchange(&vs.active, 0, 0) == 0) continue;
@@ -1280,11 +1184,7 @@ void Xv_Tick() {
         }
     }
 
-    // 2a) Vincular nuevos mandos AmpJack (GIP cable + adaptador MT76) en slots libres.
-    // Respetar el enfriamiento tras UnbindSlot para no reutilizar el mismo
-    // (uid, ctx) antes de que XAM complete la desconexion del mando saliente.
     const DWORD bindNow = AnyLink_NowMs();
-    // 2) Vincular nuevos mandos USB listos en slots libres.
     for (u32 ui = 0u; ui < static_cast<u32>(HID_USB_MAX_SLOTS); ++ui) {
         if (!HidUsb_IsSlotGamepadReady(ui)) continue;
         if (FindSlotBySource(XV_SRC_USB, static_cast<u8>(ui)) >= 0) continue;
@@ -1297,7 +1197,6 @@ void Xv_Tick() {
         }
     }
 
-    // 3) Vincular nuevos mandos BT HID listos con datos reales en slots libres.
     for (u32 bi = 0u; bi < static_cast<u32>(BT_HID_MAX_SLOTS); ++bi) {
         if (!BtHid_IsSlotReadyWithData(bi)) continue;
         if (FindSlotBySource(XV_SRC_BT, static_cast<u8>(bi)) >= 0) continue;
@@ -1310,7 +1209,6 @@ void Xv_Tick() {
         }
     }
 
-    // 3b) Mando BLE HOGP (Xbox Series X|S) con reportes reales.
     if (BleHogp_IsPadReady() && FindSlotBySource(XV_SRC_BLE, 0u) < 0) {
         for (int v = 0; v < kMaxXvSlots; ++v) {
             if (InterlockedCompareExchange(&g_vslots[v].active, 0, 0) == 0 &&
@@ -1321,7 +1219,6 @@ void Xv_Tick() {
         }
     }
 
-    // 4) Sincronizar vibracion/LEDs y boton Guide por jugador en hilo pasivo.
     const DWORD now = AnyLink_NowMs();
     for (int v = 0; v < kMaxXvSlots; ++v) {
         XvSlot& vs = g_vslots[v];
@@ -1336,24 +1233,14 @@ void Xv_Tick() {
             vs.lastPushedUser = playerIdx;
             u16 left  = static_cast<u16>(InterlockedCompareExchange(&vs.leftMotor, 0, 0) & 0xFFFF);
             u16 right = static_cast<u16>(InterlockedCompareExchange(&vs.rightMotor, 0, 0) & 0xFFFF);
-            // XeFu (Xbox clasica) entrega la fuerza de los motores en escala de
-            // 8 bits (0..255, p. ej. 54). Los backends (BT/USB/BLE/GIP) esperan
-            // el rango XInput de 16 bits (0..65535), asi que 54 >> 8 daba 0 y
-            // no vibraba ningun mando. Normalizar solo en modo OG y solo si el
-            // valor cabe en 8 bits (si ya viene en 16 bits se deja tal cual).
             const u16 rawLeft  = left;
             const u16 rawRight = right;
             if (InterlockedCompareExchange(&g_ogTitleMode, 0, 0) != 0) {
                 if (left  > 0u && left  <= 255u) left  = static_cast<u16>(left  * 257u);
                 if (right > 0u && right <= 255u) right = static_cast<u16>(right * 257u);
-                // XeFu entrega fuerzas bajas en juegos OG (p. ej. 0x47AD ~ 28%);
-                // en DS3/BT se sienten muy debiles. Refuerzo x3 con tope al
-                // maximo (~28% -> ~84%, cerca del 80% normal de un mando 360),
-                // solo en modo OG para no alterar juegos de Xbox 360.
                 if (left  > 0u) left  = (left  > 21845u) ? 65535u : static_cast<u16>(left  * 3u);
                 if (right > 0u) right = (right > 21845u) ? 65535u : static_cast<u16>(right * 3u);
             }
-            // Escala de vibracion configurable desde el Manager (0..100 %).
             const u16 vibScale = static_cast<u16>(g_vibrationScale);
             const u16 sLeft  = static_cast<u16>((static_cast<u32>(left)  * vibScale) / 100u);
             const u16 sRight = static_cast<u16>((static_cast<u32>(right) * vibScale) / 100u);
@@ -1376,8 +1263,6 @@ void Xv_Tick() {
         else if (st == static_cast<LONG>(XV_SRC_BLE)) srcGuide = BleHogp_ConsumeGuidePressed();
         const bool hookGuide = (InterlockedExchange(&vs.guidePending, 0) != 0);
         if ((srcGuide || hookGuide) && g_pfnSendXenon != NULL) {
-            // 1.5 s: evita "tormentas" de Guia durante el inicio de sesion Live
-            // (Stealth Servers y el dashboard tambien reaccionan al boton Guia).
             if (now - vs.lastGuideMs >= 1500u) {
                 vs.lastGuideMs = now;
                 __try {
@@ -1423,8 +1308,6 @@ void Xv_SetXbox1ModeEnabled(bool enabled) {
 
 void Xv_OnTitleChanged() {
     if (InterlockedCompareExchange(&g_available, 0, 0) == 2) {
-        // XAM puede soltar los binds de dispositivo al cambiar de titulo:
-        // soltamos los slots virtuales para que Xv_Tick los re-registre.
         UnbindAllVirtualPads();
     }
 }

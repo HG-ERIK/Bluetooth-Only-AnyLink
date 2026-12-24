@@ -2,32 +2,12 @@
 
 #include "bt_chipset_db.h"
 
-// ---------------------------------------------------------------------------
-// Filtro de reclamacion USB, portable y testeable en host.
-//
-// Objetivo de seguridad:
-//  - Nunca reclamar Wi-Fi, Kinect, mandos Xbox 360 nativos ni PIDs 0x045E
-//    desconocidos.
-//  - Nunca reclamar almacenamiento (0x08), hubs (0x09), audio (0x01) ni HCI
-//    Bluetooth (0xE0).
-//  - HID de mando conocido si; HID generico solo opt-in; teclado/raton solo
-//    opt-in explicito.
-//  - GIP (Xbox One/Series) solo con lista blanca de PID.
-// ---------------------------------------------------------------------------
-
 bool UsbFilter_IsKnownGamepadVid(u16 vid);
 
-// Lista blanca estricta para la re-enumeracion quirurgica en arranque en frio
-// de dongles 2.4 GHz (nunca 0x045E ni receptores desconocidos).
 bool UsbFilter_IsColdBoot24GHzAllowlisted(u16 vid, u16 pid);
 
-// Lista blanca de mandos HID que pueden quedar ya guardados al cargar el
-// plugin tarde: mandos por cable y el dongle RF PS3 de PowerA. Excluye
-// Microsoft 0x045E y almacenamiento/hubs/audio/BT (filtrados aparte).
 bool UsbFilter_IsColdBootHidControllerAllowlisted(u16 vid, u16 pid);
 
-// Detecta dongles AICSemi AIC8800D80 en modo almacenamiento USB/CD-ROM (#38).
-// Solo para diagnostico en el Manager; nunca se reclama ni se hace mode-switch.
 bool UsbFilter_IsAicSemiStorage(u16 vid, u16 pid, u8 devClass);
 
 bool UsbFilter_ShouldClaim(

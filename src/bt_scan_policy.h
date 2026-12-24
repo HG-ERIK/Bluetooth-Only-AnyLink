@@ -1,8 +1,5 @@
 #pragma once
 
-// Reglas puras de convivencia radio/escaneo (probadas en tests host).
-// Un solo escaneo a la vez: BR/EDR Inquiry y BLE nunca se solapan; con A2DP/
-// AVDTP/HFP activo o pagina de conexion en curso no se lanza BLE ni Inquiry.
 enum BtScanWorkerAction {
     BT_SCAN_ACTION_NONE = 0,
     BT_SCAN_ACTION_RUN = 1,
@@ -28,10 +25,6 @@ struct BtScanPolicy {
         return retryMs >= 5000u;
     }
 
-    // Ciclo de trabajo para el escaneo BLE en reposo: evita dejar LE active scan
-    // (0x200C) al 100 % permanentemente en chips Realtek (RTL8761BU 0xDFC6/0xD922),
-    // lo que satura EP 0x81 y provoca bloqueos tras reinicios en caliente, mientras
-    // mantiene ventanas periodicas (4 s ON / 5 s OFF) para detectar mandos BLE.
     static bool ShouldStopIdleBleScan(bool bleScanning, unsigned scanActiveMs) {
         return bleScanning && scanActiveMs >= BT_BLE_IDLE_SCAN_WINDOW_MS;
     }
@@ -40,12 +33,6 @@ struct BtScanPolicy {
         return streamActive || audioBusy;
     }
 
-    // Consume los flags del worker HCI:
-    //  - `requested` solo puede venir de una peticion explicita (usuario,
-    //    Manager o IPC) o de promover UNA vez un `deferred` previo.
-    //  - En IDLE (sin requested y sin deferred) NO se activa nada: nunca se
-    //    auto-dispara HCI_Inquiry por el mero paso del bucle.
-    //  - `deferred` se limpia siempre que se consume/promueve.
     static int WorkerConsume(bool& requested, bool& deferred, bool scanning,
                              bool streamActive, bool audioBusy, long backoffRemainingMs) {
         if (requested) {

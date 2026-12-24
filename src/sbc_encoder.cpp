@@ -9,8 +9,6 @@ static const int kSbcBlocks   = 16;
 static const int kSbcSubbands = 8;
 static const int kSbcChannels = 2;
 
-// Coeficientes exactos proto_8_80 (Bluetooth A2DP Spec v1.3 Apéndice B, Tabla B.2).
-// Incorporan signos alternos por fase (-1)^j para Y[k] = sum_{j=0..4} g_window8[k + 16*j] * X[k + 16*j].
 static const float kProto8_80[80] = {
      0.00000000e+00f,  1.56575398e-04f,  3.43256425e-04f,  5.54620202e-04f,
      8.23919506e-04f,  1.13992507e-03f,  1.47640169e-03f,  1.78371725e-03f,
@@ -34,15 +32,13 @@ static const float kProto8_80[80] = {
      8.23919506e-04f,  5.54620202e-04f,  3.43256425e-04f,  1.56575398e-04f
 };
 
-// Tabla Loudness offset8[freqIdx][sb] según A2DP Spec 12.6.3
 static const int kOffset8[4][8] = {
-    { -2, 0, 0, 0, 0, 0, 0, 1 }, // 16 kHz
-    { -3, 0, 0, 0, 0, 0, 1, 2 }, // 32 kHz
-    { -4, 0, 0, 0, 0, 0, 1, 2 }, // 44.1 kHz
-    { -4, 0, 0, 0, 0, 0, 1, 2 }  // 48 kHz
+    { -2, 0, 0, 0, 0, 0, 0, 1 },
+    { -3, 0, 0, 0, 0, 0, 1, 2 },
+    { -4, 0, 0, 0, 0, 0, 1, 2 },
+    { -4, 0, 0, 0, 0, 0, 1, 2 }
 };
 
-// Tabla CRC-8 SBC (polinomio 0x1D, init 0x0F)
 static const u8 kCrc8Table[256] = {
     0x00, 0x1D, 0x3A, 0x27, 0x74, 0x69, 0x4E, 0x53, 0xE8, 0xF5, 0xD2, 0xCF, 0x9C, 0x81, 0xA6, 0xBB,
     0xCD, 0xD0, 0xF7, 0xEA, 0xB9, 0xA4, 0x83, 0x9E, 0x25, 0x38, 0x1F, 0x02, 0x51, 0x4C, 0x6B, 0x76,
@@ -129,7 +125,7 @@ struct BitWriter {
     }
 };
 
-} // namespace
+}
 
 SbcEncoder::SbcEncoder()
     : m_sampleRate(48000),
@@ -156,8 +152,6 @@ void SbcEncoder::Configure(int sampleRateHz, u8 bitpool, bool jointStereo) {
     if (bitpool < 2u)  bitpool = 2u;
     if (bitpool > 53u) bitpool = 53u;
     m_bitpool = bitpool;
-    // Fórmula A2DP 12.9 (16 bloques, 8 subbandas, 2 canales):
-    // 4 (cabecera) + 8 (scale factors) + ceil(((jointStereo ? 8 : 0) + 16 * bitpool) / 8)
     const u16 joinBits = jointStereo ? 8u : 0u;
     m_frameBytes = static_cast<u16>(4u + 8u + ((joinBits + 16u * m_bitpool + 7u) / 8u));
 }
@@ -170,7 +164,6 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
     EnsureSbcTablesInit();
     memset(outFrame, 0, m_frameBytes);
 
-    // Detectar silencio puro en la entrada (128 pares estéreo = 256 shorts)
     bool allZeroInput = true;
     for (int i = 0; i < 256; ++i) {
         if (pcmStereo16[i] != 0) {
@@ -181,14 +174,12 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
 
     float sb[kSbcBlocks][kSbcChannels][kSbcSubbands];
 
-    // 1. Banco de filtros de análisis polifásico (16 bloques x 8 muestras/canal = 128 pares estéreo)
     for (int blk = 0; blk < kSbcBlocks; ++blk) {
         const short* blkPcm = pcmStereo16 + (blk * kSbcSubbands * kSbcChannels);
 
         for (int ch = 0; ch < kSbcChannels; ++ch) {
             int pos = m_xPos[ch];
             if (pos < 8) {
-                // Mover últimos 72 taps al final (offset 88..159) para hacer espacio en 80..87
                 memcpy(&m_x[ch][88], &m_x[ch][pos], 72u * sizeof(float));
                 pos = 88;
             }
@@ -196,7 +187,6 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
             m_xPos[ch] = pos;
             float* X = &m_x[ch][pos];
 
-            // Insertar 8 muestras nuevas en orden de bytes nativo de PowerPC
             for (int n = 0; n < 8; ++n) {
                 X[7 - n] = static_cast<float>(blkPcm[n * 2 + ch]);
             }
@@ -221,7 +211,6 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
         }
     }
 
-    // 2. M/S Joint Stereo opcional según A2DP Spec 12.6.5 (subbandas 0..6; subbanda 7 nunca se une)
     u8 joinByte = 0u;
     if (m_jointStereo && !allZeroInput) {
         for (int s = 0; s < kSbcSubbands - 1; ++s) {
@@ -266,7 +255,6 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
         }
     }
 
-    // 3. Factores de escala (0..15) según A2DP Spec B.3; silencio garantizado sf=0 sin ruido de fondo
     int scaleFactor[kSbcChannels][kSbcSubbands];
     for (int ch = 0; ch < kSbcChannels; ++ch) {
         for (int s = 0; s < kSbcSubbands; ++s) {
@@ -295,7 +283,6 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
         }
     }
 
-    // 3. Asignación de bits Loudness (A2DP Spec 12.6.3 - Stereo)
     const int freqIdx = (m_sampleRate == 32000) ? 1 : ((m_sampleRate == 44100) ? 2 : 3);
     int bitneed[kSbcChannels][kSbcSubbands];
     int maxBitneed = 0;
@@ -352,7 +339,6 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
         }
     }
 
-    // Repartir bits sobrantes respetando estrictamente bitpool (subbanda externa, canal interno según A2DP Spec)
     for (int s = 0; s < kSbcSubbands && bitcount < static_cast<int>(m_bitpool); ++s) {
         for (int ch = 0; ch < kSbcChannels && bitcount < static_cast<int>(m_bitpool); ++ch) {
             if (bits[ch][s] >= 2 && bits[ch][s] < 16) {
@@ -376,19 +362,17 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
         }
     }
 
-    // 4. Empaquetado de cabecera, (join si JS), scale factors, CRC-8 y muestras cuantizadas
-    // Byte 1: freq(2b) | blocks=11(2b->16) | mode(2->Stereo, 3->JointStereo) | alloc=0(Loudness) | subbands=1(8)
     const int modeBits = m_jointStereo ? 3 : 2;
     outFrame[0] = 0x9Cu;
     outFrame[1] = static_cast<u8>((freqIdx << 6) | (3 << 4) | (modeBits << 2) | (0 << 1) | 1);
     outFrame[2] = m_bitpool;
-    outFrame[3] = 0x00u; // Reservado para CRC-8
+    outFrame[3] = 0x00u;
 
     BitWriter bw;
-    bw.Init(outFrame, m_frameBytes, 4); // Saltar cabecera de 4 bytes
+    bw.Init(outFrame, m_frameBytes, 4);
 
     if (m_jointStereo) {
-        bw.WriteBits(static_cast<u32>(joinByte), 8); // Mascara M/S Joint Stereo real (bit7=sb0 .. bit1=sb6)
+        bw.WriteBits(static_cast<u32>(joinByte), 8);
     }
 
     for (int ch = 0; ch < kSbcChannels; ++ch) {
@@ -397,7 +381,6 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
         }
     }
 
-    // Calcular CRC-8 sobre outFrame[1], outFrame[2] y bytes de join+scale factors
     const int sfEndByte = m_jointStereo ? 13 : 12;
     u8 crc = 0x0Fu;
     crc = kCrc8Table[crc ^ outFrame[1]];
@@ -407,14 +390,13 @@ u16 SbcEncoder::EncodeFrameFromPcm16(const short* pcmStereo16, u8* outFrame, u16
     }
     outFrame[3] = crc;
 
-    // Cuantización y escritura de muestras por bloque (sin divisiones float)
     for (int blk = 0; blk < kSbcBlocks; ++blk) {
         for (int ch = 0; ch < kSbcChannels; ++ch) {
             for (int s = 0; s < kSbcSubbands; ++s) {
                 const int b = bits[ch][s];
                 if (b > 0) {
                     const int sf = scaleFactor[ch][s];
-                    float norm = sb[blk][ch][s] * g_invScale[sf]; // [-1.0, +1.0)
+                    float norm = sb[blk][ch][s] * g_invScale[sf];
                     if (norm < -1.0f) norm = -1.0f;
                     if (norm > 0.999999f) norm = 0.999999f;
                     int qi = static_cast<int>((norm + 1.0f) * g_halfLevels[b]);

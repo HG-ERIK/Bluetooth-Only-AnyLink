@@ -45,7 +45,7 @@ bool Ble_ParseAdvData(const u8* data, u8 len, BleAdvInfo& out) {
         const u8* val = data + i + 2;
         const u8 valLen = static_cast<u8>(adLen - 1u);
 
-        if (type == 0x08u || type == 0x09u) { // shortened/complete local name
+        if (type == 0x08u || type == 0x09u) {
             const u8 copy = (valLen < sizeof(out.name) - 1u) ? valLen : static_cast<u8>(sizeof(out.name) - 1u);
             memcpy(out.name, val, copy);
             out.name[copy] = '\0';
@@ -146,7 +146,7 @@ void BleGattClient::RequestChars(u16 start) {
 
 void BleGattClient::EnableNotifications() {
     u8 req[8];
-    const u8 value[2] = { 0x01u, 0x00u }; // notifications
+    const u8 value[2] = { 0x01u, 0x00u };
     const size_t n = Ble_AttBuildWriteReq(req, m_cccdHandle, value, 2);
     m_state = ST_FIND_CCCD;
     m_cccdRetry = false;
@@ -154,7 +154,6 @@ void BleGattClient::EnableNotifications() {
 }
 
 void BleGattClient::HandleReadByGroup(const u8* pdu, u16 len) {
-    // opcode, entryLen, [start, end, uuid16]...
     if (len < 4) return;
     const u8 entryLen = pdu[1];
     if (entryLen < 6 || len < static_cast<u16>(2u + entryLen)) return;
@@ -168,7 +167,6 @@ void BleGattClient::HandleReadByGroup(const u8* pdu, u16 len) {
 }
 
 void BleGattClient::HandleReadByType(const u8* pdu, u16 len) {
-    // opcode, entryLen, [handle, props, valueHandle, uuid16]...
     if (len < 4) return;
     const u8 entryLen = pdu[1];
     if (entryLen < 7) return;
@@ -181,11 +179,11 @@ void BleGattClient::HandleReadByType(const u8* pdu, u16 len) {
         const u16 uuid = BleReadLe16(pdu + off + 5);
         lastHandle = charHandle;
         if (uuid == 0x2A4Du) {
-            if ((props & 0x10u) && m_reportValue == 0) { // Notify
+            if ((props & 0x10u) && m_reportValue == 0) {
                 m_reportValue = valueHandle;
-                m_cccdHandle = static_cast<u16>(valueHandle + 1u); // CCCD estandar
+                m_cccdHandle = static_cast<u16>(valueHandle + 1u);
             }
-            if ((props & (0x04u | 0x08u)) && m_outputValue == 0) { // Write / WriteNoRsp
+            if ((props & (0x04u | 0x08u)) && m_outputValue == 0) {
                 m_outputValue = valueHandle;
                 m_outputWriteNoRsp = ((props & 0x04u) != 0);
             }
@@ -195,8 +193,6 @@ void BleGattClient::HandleReadByType(const u8* pdu, u16 len) {
         off = static_cast<u16>(off + entryLen);
     }
 
-    // Con MTU 23 solo caben ~3 caracteristicas por respuesta: seguir pidiendo
-    // hasta recorrer todo el rango HID antes de escribir el CCCD.
     if (lastHandle != 0u && lastHandle < m_hidEnd) {
         RequestChars(static_cast<u16>(lastHandle + 1u));
     } else if (m_reportValue != 0u) {
@@ -227,9 +223,6 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
     switch (pdu[0]) {
         case BLE_ATT_MTU_RSP:
             m_mtu = (len >= 3) ? BleReadLe16(pdu + 1) : 23;
-            // Read By Group Type solo acepta grouping type 0x2800, no UUID
-            // 0x1812. Listar caracteristicas directamente: Report/Report Map
-            // solo existen en el servicio HID.
             m_hidStart = 0x0001u;
             m_hidEnd = 0xFFFFu;
             RequestChars(m_hidStart);
@@ -254,13 +247,10 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
             }
             break;
         case BLE_ATT_ERROR_RSP:
-            // "Attribute Not Found" es el final normal del barrido de chars.
             if (m_state == ST_FIND_CHARS && m_reportValue != 0u) {
                 EnableNotifications();
                 break;
             }
-            // Si falla el CCCD asumido (valueHandle+1), probar valueHandle+2
-            // (algunos HOGP ponen antes el Report Reference 0x2908).
             if (m_state == ST_FIND_CCCD && !m_cccdRetry && m_reportValue != 0u) {
                 m_cccdRetry = true;
                 m_cccdHandle = static_cast<u16>(m_reportValue + 2u);
@@ -270,9 +260,6 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
                 Send(req, static_cast<u16>(n));
                 break;
             }
-            // Si ya tenemos el Report de entrada, un descriptor opcional que
-            // falle no debe bloquear el HOGP. Si fallo el descubrimiento,
-            // abortar limpiamente para reintentar en otra conexion.
             if (m_reportValue != 0u) {
                 m_state = ST_READY;
                 m_ready = true;
@@ -287,7 +274,7 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
         case BLE_ATT_INDICATE: {
             const u8 confirm = BLE_ATT_CONFIRM;
             Send(&confirm, 1);
-        }   // fall through
+        }
         case BLE_ATT_NOTIFY:
             HandleNotification(pdu, len);
             break;
@@ -299,8 +286,6 @@ void BleGattClient::OnPdu(const u8* pdu, u16 len) {
             break;
         }
         default:
-            // Requests are even and have no command bit. The peer drops the
-            // link when one stays unanswered; we expose no attributes.
             if ((pdu[0] & 0x41u) == 0u && len >= 3u) {
                 const u8 rsp[5] = { BLE_ATT_ERROR_RSP, pdu[0], pdu[1], pdu[2], 0x0Au };
                 Send(rsp, sizeof(rsp));

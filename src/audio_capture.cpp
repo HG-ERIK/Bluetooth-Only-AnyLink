@@ -7,16 +7,6 @@
 
 #include <string.h>
 
-
-// Captura de audio vía API MEC del kernel (la misma que usa BT360 y que está
-// verificada en Xbox 360):
-//   Ord 800: XAudioRegisterRenderDriverMECClient(desc, &hClient)
-//   Ord 801: XAudioUnregisterRenderDriverMECClient(hClient)
-//   Ord 802: XAudioCaptureRenderDriverFrame(hClient, pBuffer)
-//               -> 1536 float32 = 6 canales PLANARES x 256 muestras @ 48 kHz
-// No parchea código del kernel (a diferencia del trampolín anterior), por lo
-// que es más seguro y estable.
-
 static const u32 ORD_XAUDIO_MEC_REGISTER   = 800u;
 static const u32 ORD_XAUDIO_MEC_UNREGISTER = 801u;
 static const u32 ORD_XAUDIO_MEC_CAPTURE    = 802u;
@@ -35,10 +25,8 @@ typedef LONG (*FnMecCapture)(PVOID hClient, PVOID pBuffer);
 
 namespace {
 
-// Buffer MEC alineado a 128 bytes (XAudioCaptureRenderDriverFrame usa lvx128/stvx128).
 __declspec(align(128)) static float g_mecFrame[kAudioInputChannels * kAudioFrameSamples];
 
-// Mezcla temporal del callback (un único hilo de render, sin reentrancia).
 static short g_mecMixed[kAudioFrameSamples * 2];
 static short g_mecUsbMixed[kAudioFrameSamples * 2];
 static short g_mec6Mixed[kAudioFrameSamples * 6];
@@ -62,19 +50,15 @@ struct AudioCaptureState {
     volatile LONG loggedRateStats;
     DWORD         firstFrameTickMs;
 
-    // Diagnóstico único del primer frame con señal (verifica layout planar/hex).
-    volatile LONG probeState; // 0=armado, 1=capturado, 2=registrado
+    volatile LONG probeState;
     float         probeFL[8];
     float         probeFR[8];
 
-    // Ring buffer circular estéreo 16-bit (productor MEC -> lectores BT/USB/AmpJack).
-    // Un unico writePos monotono y un cursor independiente por consumidor.
     short ring[kAudioRingShorts];
     volatile LONG writePos;
     volatile LONG readPos[AUDIO_READER_COUNT];
     volatile LONG readerOverruns[AUDIO_READER_COUNT];
 
-    // Punteros y handle MEC.
     PVOID mecHandle;
     PVOID pMecRegister;
     PVOID pMecUnregister;
@@ -99,8 +83,6 @@ static inline float SanitizeSample(float v) {
 }
 
 static float SoftLimitSample(float x) {
-    // Transparent linear region in [-0.90, +0.90]; smooth soft-knee above 0.90
-    // prevents harsh digital clipping (peak=32767) on loud game explosions.
     const float knee = 0.90f;
     const float room = 0.09f;
     if (x > knee) {
@@ -114,9 +96,6 @@ static float SoftLimitSample(float x) {
     return x;
 }
 
-// Callback en tiempo real del render driver de XAudio: CERO logs, CERO locks,
-// CERO malloc/new. Solo copia el frame planar, mezcla 5.1 -> estéreo y escribe
-// en el ring circular; cada consumidor avanza su propio cursor al leer.
 static void MecAudioCallback(PVOID /*pContext*/) {
     InterlockedIncrement(&g_audio.inCallback);
     bool capturedThisFrame = false;
@@ -143,11 +122,8 @@ static void MecAudioCallback(PVOID /*pContext*/) {
     const LONG vol     = InterlockedCompareExchange(&g_audio.volumePercent, 0, 0);
     const LONG isMuted = InterlockedCompareExchange(&g_audio.muted, 0, 0);
     const float normVol = static_cast<float>(vol) * 0.01f;
-    // BT360 aplica volumen lineal (no al cuadrado). El cuadrado hacía que a
-    // 80% sonara bastante más bajo y con menos cuerpo.
     const float gain    = (isMuted != 0) ? 0.0f : normVol;
 
-    // Downmix Xbox 360 6ch PLANAR (FL, FR, FC, LFE, BL, BR) -> estéreo intercalado.
     u32 framePeak = 0;
     u32 peakL = 0;
     u32 peakR = 0;
@@ -159,8 +135,6 @@ static void MecAudioCallback(PVOID /*pContext*/) {
         const float bl  = SanitizeSample(g_mecFrame[4 * kAudioFrameSamples + s]);
         const float br  = SanitizeSample(g_mecFrame[5 * kAudioFrameSamples + s]);
 
-        // Downmix Xbox 360 6ch PLANAR (FL, FR, FC, LFE, BL, BR) -> stereo with 0.82 headroom
-        // and transparent soft-knee limiter above 0.90 to prevent digital clipping.
         const float rawL = SoftLimitSample((fl + 0.70710678f * fc + 0.35f * lfe + 0.5f * bl) * 0.82f);
         const float rawR = SoftLimitSample((fr + 0.70710678f * fc + 0.35f * lfe + 0.5f * br) * 0.82f);
         const float l = SoftLimitSample(rawL * gain);
@@ -184,7 +158,6 @@ static void MecAudioCallback(PVOID /*pContext*/) {
         g_mecMixed[s * 2 + 1] = static_cast<short>(ri);
     }
 
-    // Snapshot único del primer frame con señal (para verificar el layout).
     if (InterlockedCompareExchange(&g_audio.probeState, 0, 0) == 0) {
         float peak = 0.0f;
         for (int i = 0; i < 64; ++i) {
@@ -227,13 +200,11 @@ static void MecAudioCallback(PVOID /*pContext*/) {
 
     } while (false);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        // Nunca propagar excepciones al hilo de render de XAudio.
     }
     InterlockedDecrement(&g_audio.inCallback);
 }
 
-} // namespace
-
+}
 
 AudioCapture::AudioCapture() {
 }
@@ -244,17 +215,13 @@ bool AudioCapture::Initialize() {
     }
 
     __try {
-        // Esperar a que drene cualquier callback MEC en vuelo antes de reiniciar estado.
         for (int w = 0; w < 40 && InterlockedCompareExchange(&g_audio.inCallback, 0, 0) != 0; ++w) {
             Sleep(5);
         }
-        // Nunca borrar el estado compartido mientras un callback sigue activo:
-        // el memset anterior corrompia el ring y podia dejar MEC duplicado.
         if (InterlockedCompareExchange(&g_audio.inCallback, 0, 0) != 0) {
             LogError("[AUDIO] MEC ocupado; inicializacion pospuesta sin tocar el estado activo.");
             return false;
         }
-        // Preservar volumen/mute ya configurados antes de Initialize().
         const LONG curConfigured = InterlockedCompareExchange(&g_audio.volumeConfigured, 0, 0);
         const LONG curVol = InterlockedCompareExchange(&g_audio.volumePercent, 0, 0);
         const LONG curMut = InterlockedCompareExchange(&g_audio.muted, 0, 0);
@@ -309,16 +276,12 @@ void AudioCapture::Shutdown() {
     }
     __try {
         InterlockedExchange(&g_audio.capturing, 0);
-        // Bloquear nuevas entradas al callback MEC ANTES de esperar drenaje:
-        // asi ningun callback nuevo puede invocar fnCapture mientras esperamos.
         const LONG wasActive = InterlockedExchange(&g_audio.mecActive, 0);
         __lwsync();
         for (int w = 0; w < 60 && InterlockedCompareExchange(&g_audio.inCallback, 0, 0) != 0; ++w) {
             Sleep(5);
         }
         if (InterlockedCompareExchange(&g_audio.inCallback, 0, 0) != 0) {
-            // Si el callback sigue colgado, restaurar mecActive para reintentar
-            // sin desregistrar el handle en uso.
             if (wasActive != 0) {
                 InterlockedExchange(&g_audio.mecActive, 1);
             }
@@ -334,7 +297,6 @@ void AudioCapture::Shutdown() {
             LogInfo("[AUDIO] Cliente MEC desregistrado.");
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        // Nunca propagar en SafeShutdown().
     }
 }
 
@@ -357,7 +319,6 @@ size_t AudioCapture::ReadPcmStereo16(AudioReaderId reader, short* dst, size_t ma
         const u32 r = static_cast<u32>(rSigned);
         __lwsync();
         if (AudioCapturePolicy::ExceededCapacity(w, r, kAudioRingSafeShorts)) {
-            // Solo este lector se resincroniza: jamas afecta a los demas.
             InterlockedIncrement(&g_audio.droppedFrames);
             InterlockedIncrement(&g_audio.readerOverruns[static_cast<int>(reader)]);
             InterlockedCompareExchange(cursor, static_cast<LONG>(w), rSigned);

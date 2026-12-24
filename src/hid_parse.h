@@ -2,12 +2,6 @@
 
 #include "bt_chipset_db.h"
 
-// ---------------------------------------------------------------------------
-// Parser HID generico (descriptor de reportes + decodificacion de reportes).
-// Sin dependencias de XDK ni de USBD: se puede probar y reutilizar para USB y
-// Bluetooth. Todo el estado vive en estructuras estaticas (sin malloc).
-// ---------------------------------------------------------------------------
-
 enum HidKind {
     HID_KIND_NONE     = 0,
     HID_KIND_GAMEPAD  = 1,
@@ -24,9 +18,6 @@ enum HidFieldFlags {
     HID_FIELD_ARRAY    = 1 << 3
 };
 
-// Familias con layout de reporte fijo conocido. El parser generico sigue
-// siendo el camino por defecto; estas familias solo sustituyen la
-// decodificacion cuando el reporte coincide (fail-open al generico).
 enum HidFamily {
     HID_FAMILY_GENERIC     = 0,
     HID_FAMILY_PS3         = 1,
@@ -45,12 +36,8 @@ enum HidFamily {
 };
 
 static const u16 HID_PAD_GUIDE_BIT = 0x0400u;
-// Bit fisico crudo de Home/Guide en HidPadState.rawButtons (ver RAW_HOME).
 static const u32 HID_RAW_HOME_BIT = 1u << 14;
 
-// Marca, modelo y protocolo de traduccion. Cada mando se identifica por
-// VID/PID y se enruta a la familia/protocolo que le corresponde; nunca se
-// aplica la traduccion de una marca a otra.
 enum HidBrand {
     HID_BRAND_UNKNOWN   = 0,
     HID_BRAND_SONY,
@@ -119,69 +106,64 @@ static const int HID_MAX_FIELDS = 160;
 static const int HID_MAX_REPORT_BYTES = 64;
 
 struct HidField {
-    u8   reportId;      // 0 si el descriptor no usa Report IDs
-    u8   reportType;    // 0 = input, 1 = output, 2 = feature
-    u16  bitOffset;     // bits desde el inicio del reporte (sin el byte de ID)
+    u8   reportId;
+    u8   reportType;
+    u16  bitOffset;
     u8   bitSize;
-    u8   flags;         // HidFieldFlags
-    u8   hasRange;      // 1 = campo tipo array (usageMin..usageMax)
+    u8   flags;
+    u8   hasRange;
     u16  usagePage;
     u16  usage;
     u16  usageMin;
     u16  usageMax;
-    u8   count;         // numero de campos (reportCount) para arrays
+    u8   count;
     int  logicalMin;
     int  logicalMax;
 };
 
 struct HidDeviceInfo {
-    u8   kind;              // HidKind
+    u8   kind;
     u8   hasReportIds;
     u8   fieldCount;
-    u8   family;            // HidFamily
-    u8   brand;             // HidBrand
-    u8   model;             // HidModel
-    u8   protocol;          // HidProtocol
+    u8   family;
+    u8   brand;
+    u8   model;
+    u8   protocol;
     u8   buttonCount;
     u8   hasSimTriggers;
     u8   hasConsumerNav;
     u16  vid;
     u16  pid;
-    u16  inputMaxBits;      // tamano maximo de un reporte de entrada
+    u16  inputMaxBits;
     u16  outputMaxBits;
     u16  featureMaxBits;
     HidField fields[HID_MAX_FIELDS];
 };
 
-// Estado normalizado de mando (bits XInput + ejes).
 struct HidPadState {
-    u16  buttons;   // mascara XINPUT_GAMEPAD_*
-    u32  rawButtons;// botones fisicos HID (bit0 = boton 1) sin remapear
+    u16  buttons;
+    u32  rawButtons;
     u8   leftTrigger;
     u8   rightTrigger;
     short leftX;
     short leftY;
     short rightX;
     short rightY;
-    u8   hat;       // 0..7 (N, NE, E, SE, S, SW, W, NW), 0xFF = centrado
-    u8   battery;   // 0..100, 0xFF = no reporta
+    u8   hat;
+    u8   battery;
     u8   valid;
 };
 
-// rawButtons incluyendo los bits virtuales de la cruceta (16..19), para que el
-// remapeador pueda capturar Arriba/Abajo/Izquierda/Derecha.
 u32 Hid_RawWithDpad(const HidPadState& pad);
 
-// Estado de teclado (ultima tecla y modificadores).
 struct HidKeyboardState {
-    u16  modifiers;     // bit0 LCtrl, bit1 LShift, bit2 LAlt, bit3 LGui, bit4 RCtrl...
-    u8   keys[6];       // teclas activas (usage page 0x07)
+    u16  modifiers;
+    u8   keys[6];
     u8   keyCount;
     u8   lastKey;
     u8   valid;
 };
 
-// Estado de raton.
 struct HidMouseState {
     u16  buttons;
     short deltaX;
@@ -190,25 +172,15 @@ struct HidMouseState {
     u8   valid;
 };
 
-// Devuelve true si el descriptor se pudo interpretar y contiene datos utiles.
 bool Hid_ParseReportDescriptor(const u8* desc, u16 len, HidDeviceInfo& out);
 
-// Decodifica un reporte de entrada. Devuelve true si actualizo el estado.
 bool Hid_DecodeGamepad(const HidDeviceInfo& info, const u8* report, u16 len,
                        HidPadState& pad);
-// Xiaomi Mi Gamepad Bluetooth: reporte 0x04 de 21 bytes. Se usa como
-// decodificador best-effort para mandos Android que el descriptor no resuelve.
 bool Hid_DecodeXiaomiBt(const u8* report, u16 len, HidPadState& pad);
 
-// Decodificadores de familia usados tambien por el camino BLE/HOGP.
 bool DecodeXboxBt(const u8* data, u16 dataLen, HidPadState& pad);
-// Flydigi Vader/Apex: reporte propietario de 32 bytes (USB) y reporte BLE de
-// 15 bytes. El reporte BLE tambien se usa como respaldo para el modo Bluetooth.
 bool DecodeFlydigiBle(const u8* report, u16 len, HidPadState& pad);
-// Steam Controller: reporte vendor de 64 bytes (USB/dongle o reconstruido BLE).
 
-// Steam Controller BLE (HOGP): reensambla segmentos de 18 bytes (report ID 0x03)
-// y decodifica el estado BLE incremental (chunks opcionales por mascara).
 struct SteamBleState {
     u8    expectedSeg;
     u8    buf[144];
@@ -218,39 +190,22 @@ struct SteamBleState {
     short lx, ly, rx, ry;
 };
 bool SteamBle_HandleReport(SteamBleState& st, const u8* report, u16 len, HidPadState& pad);
-// Codificacion del hat: 0 = DS4 oficial (0..7 + 8 neutral), 1 = clones (0 neutral, 1..8).
 u8 Hid_HatBase(const HidDeviceInfo& info);
 
-// Etiqueta legible del tipo de dispositivo.
 const char* Hid_KindName(u8 kind);
 
-// Perfil por VID/PID (marca/modelo/protocolo/familia) y nombres legibles.
 bool Hid_LookupProfile(u16 vid, u16 pid, HidProfile& out);
-// Lista blanca de mandos Xbox One/Series por USB (GIP, VID 0x045E).
-// Permite habilitarlos sin abrir la puerta a Wi-Fi/Kinect/otros 0x045E.
 bool Hid_IsKnownGipController(u16 vid, u16 pid);
 
-// Receptores/mandos de terceros que se identifican como el mando Xbox 360 con
-// cable (045E:028E / 02B8) pero enumeran la entrada como HID en lugar de la
-// interfaz XInput nativa (FANTECH REVOLVER II WGP12, iPega PG-9218, etc.).
-// Solo se usa para interfaces HID; el mando 360 real sigue siendo nativo.
 bool Hid_IsXbox360HidPad(u16 vid, u16 pid);
 
-// Salida LED/rumble compatible PS3 (SET_REPORT 0x01, 48 bytes). Ademas de la
-// familia PS3, el dongle RF PowerA 1427441-01 (20D6:576D) responde a ese
-// protocolo aunque su entrada se decodifique con el perfil generico.
 bool Hid_UsesPs3OutputProtocol(u16 vid, u16 pid, u8 family);
 
 const char* Hid_FamilyName(u8 family);
 const char* Hid_BrandName(u8 brand);
 const char* Hid_ModelName(u8 model);
 const char* Hid_ProtocolName(u8 protocol);
-// True si la familia necesita un handshake USB antes de emitir reportes
-// completos (Switch Pro: feature 0x80 02/04 + subcomando 03 30).
 bool Hid_FamilyNeedsUsbHandshake(u8 family);
 
-// Nivel de bateria especifico de familias conocidas (DS4/DualSense/DS3/Switch).
-// report apunta al reporte completo (incluido el byte de ID si lo hay).
-// Devuelve 0..100 o 0xFF si no se puede determinar.
 u8 Hid_ExtractKnownBattery(u16 vid, u16 pid, const HidDeviceInfo& info,
                            const u8* report, u16 len);

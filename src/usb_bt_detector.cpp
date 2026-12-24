@@ -10,8 +10,6 @@ UsbBtDetector::UsbBtDetector() {
 
 bool UsbBtDetector::Initialize() {
     LogInfo("Inicializando detector USB Bluetooth (clase HCI 0xE0/0x01/0x01)...");
-    // En la Fase 2 aquí se registra el cliente en la pila USBD del kernel de Xbox 360
-    // (UsbdRegisterDriver / UsbdAddDevice) para recibir eventos de conexión y desconexión.
     return true;
 }
 

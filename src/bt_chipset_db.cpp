@@ -2,15 +2,11 @@
 
 namespace {
 
-// Tabla inicial de adaptadores Bluetooth USB comunes (4.0 a 5.4/6.0).
-// Los dongles no listados igualmente funcionan mediante el perfil genérico USB-HCI.
 const BtAdapterProfile kKnownAdapters[] = {
-    // CSR 4.0 (originales y clones genéricos muy comunes)
     { 0x0A12, 0x0001, CHIPSET_CSR, "CSR8510 A10 / Clon Genérico BT 4.0",
       BT_QUIRK_CSR_FAKE_CLONE | BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
       nullptr },
 
-    // Realtek BT 5.0 / 5.1 / 5.3 / 5.4 (USB: rtl8761bu_fw.bin + rtl8761bu_config.bin)
     { 0x0BDA, 0x8771, CHIPSET_REALTEK, "Realtek RTL8761B BT 5.0",
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8761bu_fw.bin" },
@@ -48,26 +44,21 @@ const BtAdapterProfile kKnownAdapters[] = {
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8761a_fw.bin" },
 
-    // Realtek BT 4.0 / 4.2 (8723)
     { 0x0BDA, 0x8723, CHIPSET_REALTEK, "Realtek RTL8723A BT 4.0",
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8723a_fw.bin" },
     { 0x0BDA, 0xB001, CHIPSET_REALTEK, "Realtek RTL8723B BT 4.0",
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8723b_fw.bin" },
-    // Realtek BT 5.3 (8761BU alt)
     { 0x0BDA, 0xA729, CHIPSET_REALTEK, "Realtek RTL8761BU BT 5.3",
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8761bu_fw.bin" },
-    // Realtek BT 5.1 (8822C)
     { 0x0BDA, 0xC822, CHIPSET_REALTEK, "Realtek RTL8822C BT 5.1",
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8822cu_fw.bin" },
-    // Realtek BT 5.2 (8852A)
     { 0x0BDA, 0x2852, CHIPSET_REALTEK, "Realtek RTL8852A BT 5.2",
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8852au_fw.bin" },
-    // Realtek BT 5.2/5.3 (8852C)
     { 0x0BDA, 0xC852, CHIPSET_REALTEK, "Realtek RTL8852C BT 5.2/5.3",
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8852cu_fw.bin" },
@@ -75,9 +66,6 @@ const BtAdapterProfile kKnownAdapters[] = {
       BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND,
       "rtl8852cu_fw.bin" },
 
-
-
-    // Barrot BT 5.0/5.3/5.4 basados en ROM (no requieren firmware externo)
     { 0x33FA, 0x0001, CHIPSET_BARROT, "Barrot BR8041/BR8651 BT 5.x",
       BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND,
       nullptr },
@@ -86,7 +74,7 @@ const BtAdapterProfile kKnownAdapters[] = {
       nullptr }
 };
 
-} // namespace
+}
 
 bool IsKnownBtAdapter(u16 vendorId, u16 productId) {
     const unsigned int count = sizeof(kKnownAdapters) / sizeof(kKnownAdapters[0]);
@@ -108,7 +96,6 @@ BtAdapterProfile ResolveBtAdapterProfile(u16 vendorId, u16 productId) {
         }
     }
 
-    // Fallback universal para cualquier dongle estándar USB-HCI (4.0 a 6.0)
     BtAdapterProfile genericProfile = {
         vendorId,
         productId,

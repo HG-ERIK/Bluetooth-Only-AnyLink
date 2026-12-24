@@ -5,13 +5,6 @@
 
 class AudioCapture;
 
-// ---------------------------------------------------------------------------
-// HID por USB integrado en el MISMO driver USBD del HCI y del audio.
-// No registra un segundo USB_DRIVER_OBJECT. Match/Add/Remove solo tocan
-// memoria; toda la inicializacion (I/O de control, apertura de endpoints)
-// ocurre en un hilo pasivo propio.
-// ---------------------------------------------------------------------------
-
 static const int HID_USB_MAX_SLOTS = 4;
 
 struct HidUsbStatus {
@@ -20,17 +13,17 @@ struct HidUsbStatus {
     u8  kind;
     u8  brand;
     u8  model;
-    u8  hidProtocol;    // HidProtocol (PS3/PS4/PS5/Switch/DirectInput/...)
-    u8  transport;      // 1 = USB, 2 = Bluetooth, 3 = dongle 2.4G
+    u8  hidProtocol;
+    u8  transport;
     u8  ifNum;
     u8  protocol;
     u8  epAddr;
     u8  interval;
-    u8  battery;        // 0..100, 0xFF = no reporta
-    u8  index;          // slot 0..3
-    u8  count;          // dispositivos HID conectados (todos los slots)
-    u8  gamepadCount;   // mandos conectados
-    u8  slotMask;       // bit n = slot n ocupado
+    u8  battery;
+    u8  index;
+    u8  count;
+    u8  gamepadCount;
+    u8  slotMask;
     u16 vid;
     u16 pid;
     u16 maxPacket;
@@ -49,7 +42,6 @@ bool HidUsb_Initialize();
 void HidUsb_Shutdown();
 void HidUsb_TickPassive();
 
-// Integracion en el driver USBD existente.
 bool HidUsb_MatchInterface(const u8* ifDesc, const void* devDesc);
 bool HidUsb_HasPendingMatchEx(u16 vid, u16 pid, bool* outAllowComposite, bool* outIsHidOrXid);
 void HidUsb_DiscardPendingMatch(u16 vid, u16 pid);
@@ -57,20 +49,12 @@ void HidUsb_NoteAudioDevice(u16 vid, u16 pid);
 void HidUsb_AddDevice(void* device);
 void HidUsb_RemoveDevice(void* device);
 bool HidUsb_IsDevice(void* device);
-// Devuelve true si ya hay un slot HID activo/reclamado con ese VID:PID.
 bool HidUsb_HasActiveVidPid(u16 vid, u16 pid);
-// Diagnostico #40 (Direwolf 4): comprueba si 04B4:2412 estuvo activo/desconectado
-// recientemente (<= 30 s) para correlacionar la aparicion de 045E:028E.
 
-// Estado actual (para IPC y para la inyeccion XInput).
-// HidUsb_GetStatus devuelve el primer slot con mando (o el primero ocupado).
 bool HidUsb_GetGamepadStateSlot(u32 index, HidPadState& out);
 bool HidUsb_IsSlotGamepadReady(u32 index);
 bool HidUsb_ConsumeSlotGuidePressed(u32 index);
 void HidUsb_SetSlotRumble(u32 index, u16 left, u16 right, u8 playerIdx);
 
-// Configuracion (persistida en config.ini).
 void HidUsb_SetEnabled(bool enabled);
 bool HidUsb_IsEnabled();
-// Si hidmouse.xex (240p Dream) esta cargado, se dejan los ratones al HID
-// nativo para que el plugin de 240p Dream pueda leerlos.

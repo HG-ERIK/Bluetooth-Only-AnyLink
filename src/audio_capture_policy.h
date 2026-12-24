@@ -1,9 +1,5 @@
 #pragma once
 
-// Politica pura del anillo PCM compartido por los consumidores MEC
-// (A2DP, jack DS4 por BT/USB y tap AmpJack). Cada consumidor tiene su propio
-// cursor de lectura independiente sobre el mismo writePos monotono: ninguno
-// puede vaciar, silenciar ni bloquear a otro.
 #include <stdint.h>
 #include <stddef.h>
 
@@ -20,14 +16,10 @@ struct AudioCapturePolicy {
         return id >= 0 && id < static_cast<int>(AUDIO_READER_COUNT);
     }
 
-    // Available en shorts desde el cursor del lector hasta writePos.
     static uint32_t Available(uint32_t writePos, uint32_t readPos) {
         return writePos - readPos;
     }
 
-    // El productor escribe siempre en writePos (anillo circular con
-    // sobreescritura), por lo que el lector que se atrasa mas alla de la
-    // capacidad segura se resincroniza a writePos sin tocar otros cursores.
     static bool ExceededCapacity(uint32_t writePos, uint32_t readPos,
                                  uint32_t safeCapacityShorts) {
         return Available(writePos, readPos) > safeCapacityShorts;
@@ -46,8 +38,6 @@ struct AudioCapturePolicy {
         return Available(writePos, readPos) / 2u;
     }
 
-    // La escritura del anillo no depende del resultado del tap AmpJack ni de
-    // un cambio de ruta/output mode: con captura activa siempre se escribe.
     static bool ShouldWriteCaptureRing(bool captureActive) {
         return captureActive;
     }

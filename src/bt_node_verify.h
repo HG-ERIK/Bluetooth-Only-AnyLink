@@ -1,13 +1,5 @@
 #pragma once
 
-// Verificacion pura de nodos USB Bluetooth (compartida con tests host).
-// Reglas universales para cualquier dongle BT/allowlist:
-//  - Nunca Microsoft 0x045E, Mass Storage 0x08 ni hubs 0x09.
-//  - Acepta clase HCI estandar 0xE0/0x01/0x01.
-//  - Acepta VID/PID en allowlist BT o que coincidan con el adaptador acoplado.
-//  - Nunca rechaza un nodo que llego por AddDevice directo (nodo actual) ni
-//    un nodo de cold-probe ya validado, salvo las exclusiones anteriores.
-
 #include <stdint.h>
 
 struct BtNodeDescInfo {
@@ -37,16 +29,10 @@ static inline bool BtNodeVerify_IsValidResetTarget(const BtNodeDescInfo& d,
     if (BtNodeVerify_IsBtHciClass(d)) return true;
     if (isAllowlisted) return true;
     if (matchesKnownAdapter) return true;
-    // Nodo acoplado por AddDevice directo o cold-probe ya validado: nunca se
-    // rechaza por clase (algunos clones enumeran como 0x00/0xFF o compuesto).
     if (isCurrentDevice || directAddNode) return true;
     return false;
 }
 
-// Determina si es seguro abrir EP0 para leer descriptores HW en [BT-COLD].
-// Solo se permite si el nodo NO tiene driver (NULL) o es un padre compuesto de
-// USBD (UsbdInterfaceLevelDriverObject) con >= 1 hijo valido y 0 reclamados.
-// Jamas abre EP0 sobre nodos con driver ajeno ni ya gestionados por AnyLink.
 static inline bool BtNodeVerify_CanProbeColdEp0(bool parentDriverNull,
                                                 bool parentIsInterfaceLevelDriver,
                                                 uint32_t validChildCount,

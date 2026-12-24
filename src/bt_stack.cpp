@@ -12,7 +12,6 @@
 
 #include <xtl.h>
 
-// Validación estática de cabeceras wire Little-Endian (C++03)
 typedef char assert_acl_hdr_size[(sizeof(HciAclHeader) == 4u) ? 1 : -1];
 typedef char assert_l2cap_hdr_size[(sizeof(L2capHeader) == 4u) ? 1 : -1];
 typedef char assert_l2cap_sig_size[(sizeof(L2capSigHeader) == 4u) ? 1 : -1];
@@ -54,8 +53,6 @@ static bool NameContainsNoCase(const char* name, const char* needle) {
     return false;
 }
 
-// OUIs de Nintendo mas habituales en Wii Remote (la direccion viene en orden
-// HCI LSB-first: addr[5]:addr[4]:addr[3] es el OUI).
 static bool IsNintendoOui(const u8 a[6]) {
     if (!a) return false;
     const u32 oui = (static_cast<u32>(a[5]) << 16) |
@@ -88,8 +85,6 @@ static bool NameHasAsciiNoCase(const char* name, const char* needle) {
     return false;
 }
 
-// Mandos que usan HOGP/BLE. Los Xbox One S / Series X|S y los Flydigi
-// Vader/Apex son los formatos que el decodificador HOGP entiende.
 static bool NameHasBleController(const char* name) {
     return NameHasAsciiNoCase(name, "xbox") ||
            NameHasAsciiNoCase(name, "vader") ||
@@ -161,18 +156,12 @@ static void FormatBtMacStack(const u8 bdAddr[6], char outMac[18]) {
     outMac[17] = '\0';
 }
 
-// Class of Device: Major Device Class 0x05 = Peripheral (mando/teclado/raton).
-// Los dispositivos de audio tienen Major 0x04 (Audio/Video) y si deben abrir A2DP.
 static bool IsPeripheralClassOfDevice(u32 cod) {
     if (cod == 0u) return false;
     const u32 major = (cod >> 8) & 0x1Fu;
     return major == 0x05u;
 }
 
-// Algunos mandos clasicos (PS3 / Switch Pro y clones) no anuncian CoD de
-// periferico o lo hacen con un valor raro. Si el nombre resuelto delata un
-// mando, tratarlo como HID aunque el CoD diga otra cosa (si no, se abriria
-// AVDTP y el mando nunca llegaria a abrir los canales HID).
 static bool IsControllerNameHint(const char* name) {
     if (!name || !name[0]) return false;
     static const char* const kHints[] = {
@@ -187,17 +176,16 @@ static bool IsControllerNameHint(const char* name) {
     return false;
 }
 
-// Registro SDP A2DP 1.3 Audio Source (UUID 0x110A, Handle 0x00010001) en Big-Endian (64 bytes)
 static const u8 kA2dpSourceSdpAttrs[64] = {
-    0x09u, 0x00u, 0x00u, 0x0Au, 0x00u, 0x01u, 0x00u, 0x01u, // 0x0000: ServiceRecordHandle = 0x00010001
-    0x09u, 0x00u, 0x01u, 0x35u, 0x03u, 0x19u, 0x11u, 0x0Au, // 0x0001: ServiceClassIDList = { AudioSource 0x110A }
-    0x09u, 0x00u, 0x04u, 0x35u, 0x10u,                      // 0x0004: ProtocolDescriptorList (16B)
-        0x35u, 0x06u, 0x19u, 0x01u, 0x00u, 0x09u, 0x00u, 0x19u, //   L2CAP (PSM=0x0019)
-        0x35u, 0x06u, 0x19u, 0x00u, 0x19u, 0x09u, 0x01u, 0x03u, //   AVDTP (v1.3 = 0x0103)
-    0x09u, 0x00u, 0x05u, 0x35u, 0x03u, 0x19u, 0x10u, 0x02u, // 0x0005: BrowseGroupList = { PublicBrowseRoot 0x1002 }
-    0x09u, 0x00u, 0x09u, 0x35u, 0x08u,                      // 0x0009: BluetoothProfileDescriptorList (8B)
-        0x35u, 0x06u, 0x19u, 0x11u, 0x0Du, 0x09u, 0x01u, 0x03u, //   A2DP (0x110D v1.3)
-    0x09u, 0x03u, 0x11u, 0x09u, 0x00u, 0x01u                // 0x0311: SupportedFeatures = 0x0001 (Player)
+    0x09u, 0x00u, 0x00u, 0x0Au, 0x00u, 0x01u, 0x00u, 0x01u,
+    0x09u, 0x00u, 0x01u, 0x35u, 0x03u, 0x19u, 0x11u, 0x0Au,
+    0x09u, 0x00u, 0x04u, 0x35u, 0x10u,
+        0x35u, 0x06u, 0x19u, 0x01u, 0x00u, 0x09u, 0x00u, 0x19u,
+        0x35u, 0x06u, 0x19u, 0x00u, 0x19u, 0x09u, 0x01u, 0x03u,
+    0x09u, 0x00u, 0x05u, 0x35u, 0x03u, 0x19u, 0x10u, 0x02u,
+    0x09u, 0x00u, 0x09u, 0x35u, 0x08u,
+        0x35u, 0x06u, 0x19u, 0x11u, 0x0Du, 0x09u, 0x01u, 0x03u,
+    0x09u, 0x03u, 0x11u, 0x09u, 0x00u, 0x01u
 };
 
 static bool SdpBufferContainsUuid16(const u8* buf, u16 len, u16 uuidBeHostOrder) {
@@ -299,8 +287,6 @@ void BtStack::Reset() {
 }
 
 void BtStack::SetControllerBufferLimits(u16 maxAclDataLen, u16 totalAclPackets) {
-    // CSR8510 A10 anuncia 640 B x 4; usarlo completo permite 7 tramas SBC por
-    // paquete A2DP (~18.7 ms), imprescindible para sostener tiempo real en 360.
     if (maxAclDataLen >= 64u && maxAclDataLen <= 640u) {
         m_maxAclDataLen = maxAclDataLen;
     } else if (maxAclDataLen > 640u) {
@@ -381,10 +367,10 @@ void BtStack::RequestRemoteName(const u8 bdAddr[6]) {
     if (!m_transport.sendHciCmd || !bdAddr) return;
     u8 params[10];
     memcpy(&params[0], bdAddr, 6);
-    params[6] = 0x01u; // Page Scan Rep Mode R1
-    params[7] = 0x00u; // Reserved
-    params[8] = 0x00u; // Clock Offset low
-    params[9] = 0x00u; // Clock Offset high
+    params[6] = 0x01u;
+    params[7] = 0x00u;
+    params[8] = 0x00u;
+    params[9] = 0x00u;
     m_transport.sendHciCmd(HCI_OP_REMOTE_NAME_REQUEST, params, sizeof(params));
 }
 
@@ -468,8 +454,6 @@ void BtStack::SetInquiryActive(bool active) {
 
 bool BtStack::CanSendMediaPacket() const {
     if (!m_streamActive) return false;
-    // Con mandos BT activos en Multi-ACL, reservar 2 creditos ACL para
-    // senalizacion L2CAP y vibracion/LED HID (evita inanicion o over-send).
     const u16 reserve = ((BtHid_GetDeviceCount() > 0u || m_hidPendingConnect) &&
                          m_maxAclPackets >= 4u) ? 2u : 1u;
     return (m_inFlightAclPackets + reserve < m_maxAclPackets);
@@ -521,9 +505,6 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
     }
 
     __try {
-        // Guard anti HCI_Create_Connection duplicado: si el MAC destino ya
-        // tiene ACL/AVDTP activo (o HID conectado/pendiente) jamas se llama a
-        // CancelOrDisconnect()/Reset(); el stream en curso sigue intacto.
         const bool sameActiveAcl =
             (m_aclHandle != 0u && memcmp(m_aclPeerAddr, dev.bdAddr, 6) == 0);
         const bool samePendingAcl =
@@ -539,8 +520,6 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             return false;
         }
 
-        // Conexion BLE explicita desde Manager o dispositivo detectado por BLE (#46/#52):
-        // no enviar HCI_Create_Connection BR/EDR a mandos BLE-only (Xbox Series X|S).
         if (m_bleEnabled && !dev.isAudioDevice) {
             bool useBle = dev.isBle;
             u8 bleAddrType = dev.bleAddrType;
@@ -567,9 +546,6 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             }
         }
 
-        // Detener escaneo BLE ANTES de cualquier HCI_Create_Connection BR/EDR
-        // (HID o A2DP): en Realtek/Broadcom un scan LE activo colisiona con el
-        // paging BR/EDR y provoca Command Disallowed o timeout de 20 s (#52).
         if (m_bleEnabled && BleLink_IsScanning()) {
             BleLink_StopScan();
         }
@@ -604,8 +580,6 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
             LogInfo("[BT-HID] Iniciando conexion con mando %s [%s] (Multi-ACL, sin cortar audio)...",
                     dev.name, dev.macStr);
 
-            // Reintentar el comando: bajo carga (audio + varios mandos) el EP0
-            // puede agotar el timeout y se perdia la conexion del 3er/4o mando.
             bool sent = false;
             for (int attempt = 0; attempt < 3 && !sent; ++attempt) {
                 sent = m_transport.sendHciCmd(HCI_OP_CREATE_CONNECTION, params, sizeof(params));
@@ -635,7 +609,6 @@ bool BtStack::BeginConnection(const BtDiscoveredDevice& dev, bool manual) {
         m_state     = BT_CONN_ACL_PENDING;
         m_elapsedMs = 0;
 
-        // HCI_Create_Connection (0x0405): 13 bytes en Little-Endian explícito
         u8 params[13];
         memcpy(&params[0], dev.bdAddr, 6);
         u16 pktTypesLe = BT_LE16(0xCC18u);
@@ -678,7 +651,7 @@ void BtStack::CancelOrDisconnect() {
             u8 params[3];
             u16 hLe = BT_LE16(m_aclHandle);
             memcpy(&params[0], &hLe, 2);
-            params[2] = 0x13u; // Remote User Terminated Connection
+            params[2] = 0x13u;
             m_transport.sendHciCmd(HCI_OP_DISCONNECT, params, sizeof(params));
         }
         Reset();
@@ -691,8 +664,6 @@ void BtStack::StopStreamOnError(const char* reason) {
     m_streamActive = false;
     m_avdtpStage   = AVDTP_STAGE_NONE;
     m_state        = BT_CONN_FAILED;
-    // No reutilizar un ACL cuyo canal AVDTP/USB ya fallo. Cerrarlo permite que
-    // la reconexion automatica cree una sesion limpia en lugar de quedar muda.
     if (m_aclHandle != 0u) {
         DisconnectAclHandle(m_aclHandle);
     }
@@ -745,8 +716,6 @@ void BtStack::PromoteActiveAclToHid(u16 aclHandle, const u8* firstSigData, u16 f
             static_cast<unsigned>(aclHandle), peerMac);
 
     Reset();
-    // Marca HID: el rechazo de A2DP posterior es esperado y NO debe marcar
-    // la conexion como fallida ni abrir AVDTP tras el pairing.
     m_hidDetected = true;
     AllocHidReasmSlot(aclHandle);
     BtHid_OnAclConnected(aclHandle, peerAddr, peerMac, peerName,
@@ -764,14 +733,6 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
         sizeof(L2capHeader) + payloadLen > 768u) {
         return false;
     }
-    // FIX-3 (crash con 2 dispositivos): gate de creditos GLOBAL para TODO paquete
-    // ACL. El dongle tiene un numero FIJO de buffers ACL compartidos por todos
-    // los enlaces (6 en el RTL8761BU). Antes solo el paquete de media pasaba por
-    // CanSendMediaPacket; las TX HID (rumble/LED, acks, senalizacion) podian
-    // exceder el limite tras una recuperacion de creditos y TUMBAR el firmware
-    // del dongle -> congelamiento de la consola. Ahora ningun ACL excede el pool.
-    // Se reservan de antemano TODOS los fragmentos del PDU para no dejar un
-    // L2CAP a medias si los creditos se agotan entre fragmentos (Multi-ACL).
     {
         u16 maxChunkProbe = m_maxAclDataLen;
         if (maxChunkProbe < 64u) maxChunkProbe = 64u;
@@ -807,9 +768,6 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
 
         u8 pkt[772];
         HciAclHeader* acl = reinterpret_cast<HciAclHeader*>(pkt);
-        // PB = 0b10 (0x2000 First auto-flushable) o 0b01 (0x1000 Continuing fragment).
-        // En canales LE fijos (ATT/LE signaling/SMP) el primer fragmento del
-        // host debe usar 0b00; 0b10 no es valido en enlaces LE.
         const bool leChannel = (remoteCid >= 0x0004u && remoteCid <= 0x0006u);
         const u16 pbBits = first ? (leChannel ? 0x0000u : 0x2000u) : 0x1000u;
         acl->handleFlagsLe = BT_LE16(static_cast<u16>((aclHandle & 0x0FFFu) | pbBits));
@@ -829,9 +787,6 @@ bool BtStack::SendL2capDataOnHandle(u16 aclHandle, u16 remoteCid, const u8* payl
             return false;
         }
         m_l2capTxErrLogCount = 0;
-        // Contabilizar TODOS los paquetes ACL (audio y HID): el dongle reporta
-        // "Number of Completed Packets" para todos los handles. Antes solo se
-        // contaba el audio y el credito se descuadraba con un mando conectado.
         ++m_inFlightAclPackets;
         offset = static_cast<u16>(offset + chunkLen);
         first = false;
@@ -902,9 +857,9 @@ bool BtStack::SendL2capConfigReqOnHandle(u16 aclHandle, u16 dcid, bool includeMt
         L2capConfigReq* req = reinterpret_cast<L2capConfigReq*>(buf);
         req->dcidLe  = BT_LE16(dcid);
         req->flagsLe = BT_LE16(0u);
-        buf[4] = 0x01u; // MTU Option
+        buf[4] = 0x01u;
         buf[5] = 0x02u;
-        buf[6] = 0xA0u; // 672 bytes LE
+        buf[6] = 0xA0u;
         buf[7] = 0x02u;
         return SendL2capSignalOnHandle(aclHandle, L2CAP_SIG_CONF_REQ, sid, buf, sizeof(buf));
     } else {
@@ -939,7 +894,6 @@ bool BtStack::SendAvdtpCommand(u8 sigId, const u8* params, u16 paramsLen) {
     }
     u8 pkt[52];
     u8 tx = static_cast<u8>(m_nextAvdtpTx++ & 0x0Fu);
-    // Single packet (0b00 << 2), Command (0b00)
     pkt[0] = static_cast<u8>((tx << 4) | AVDTP_MSG_COMMAND);
     pkt[1] = static_cast<u8>(sigId & 0x3Fu);
     if (paramsLen > 0 && params != NULL) {
@@ -1002,13 +956,10 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
     __try {
         const u8 code = evt[0];
 
-        // BLE HOGP: consumir primero los eventos de la conexion LE propia
-        // (connection complete, encryption change, disconnection...).
         if (m_bleEnabled && BleHogp_OnHciEvent(evt, len)) {
             return;
         }
 
-        // BLE experimental: los eventos LE Meta no se mezclan con BR/EDR.
         if (m_bleEnabled && code == 0x3Eu) {
             BleLink_OnHciEvent(evt, len);
             const bool radioBusy = m_brInquiryActive || m_streamActive ||
@@ -1017,9 +968,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             return;
         }
 
-        // Command Status (0x0F): detectar rechazo inmediato de HCI_Create_Connection
-        // (p. ej. 0x0B Already Exists / 0x0C Command Disallowed) sin quedar colgado
-        // 20 s en BT_CONN_ACL_PENDING (#52).
         if (code == HCI_EVT_CMD_STATUS && len >= 6u) {
             const u8 status = evt[2];
             const u16 opcode = BT_READ_LE16(&evt[4]);
@@ -1086,8 +1034,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 if (m_localBdAddr[i] != 0u) { localZero = false; break; }
             }
             if (wii && !localZero) {
-                // El Wii Remote usa como PIN la direccion BD del adaptador
-                // local (6 bytes), no "0000".
                 reply[6] = 6u;
                 memcpy(&reply[7], m_localBdAddr, 6);
                 LogInfo("[BT-SSP] PIN_Code_Request Wii Remote -> PIN = BD_ADDR local.");
@@ -1104,9 +1050,9 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             m_elapsedMs = 0;
             u8 reply[9];
             memcpy(&reply[0], &evt[2], 6);
-            reply[6] = 0x03u; // NoInputNoOutput (Just Works)
-            reply[7] = 0x00u; // OOB not present
-            reply[8] = 0x04u; // MITM Not Required - General Bonding (mantiene reconexion entrante)
+            reply[6] = 0x03u;
+            reply[7] = 0x00u;
+            reply[8] = 0x04u;
             LogInfo("[BT-SSP] IO_Capability_Request -> NoInputNoOutput (General Bonding).");
             m_transport.sendHciCmd(HCI_OP_IO_CAP_REQ_REPLY, reply, sizeof(reply));
         } else if (code == HCI_EVT_USER_CONF_REQ && len >= 8) {
@@ -1199,8 +1145,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 }
             }
         } else if (code == HCI_EVT_NUM_COMPLETED_PACKETS && len >= 3) {
-            // BT Core Spec Vol 4 Part E 7.7.19: arrays separados
-            // Connection_Handle[0..N-1] seguidos de Num_Completed_Packets[0..N-1].
             const u8 numHandles = evt[2];
             const u16 needed = static_cast<u16>(3u + static_cast<u16>(numHandles) * 4u);
             if (needed <= len) {
@@ -1211,7 +1155,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                     u16 h   = BT_READ_LE16(&evt[hOff]) & 0x0FFFu;
                     u16 cnt = BT_READ_LE16(&evt[cOff]);
                     (void)h;
-                    // Descontar completados de TODOS los handles (audio + HID).
                     m_aclCompletedCount += static_cast<u32>(cnt);
                     if (cnt >= m_inFlightAclPackets) {
                         m_inFlightAclPackets = 0;
@@ -1228,8 +1171,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             LogInfo("[BT-ACL] Mode Change h=0x%04X mode=%u interval=%u.",
                     static_cast<unsigned>(h), static_cast<unsigned>(mode), static_cast<unsigned>(ival));
             if (mode == 0x02u) {
-                // Sniff en CUALQUIER enlace (audio o mando) degrada la latencia
-                // y puede cortar el A2DP. Salir siempre, no solo en el audio.
                 u8 exitParams[2];
                 u16 hLe = BT_LE16(h);
                 memcpy(exitParams, &hLe, 2);
@@ -1237,7 +1178,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 LogInfo("[BT-ACL] Sniff en h=0x%04X -> Exit_Sniff_Mode.", static_cast<unsigned>(h));
             }
         } else if (code == HCI_EVT_ROLE_CHANGE || code == HCI_EVT_MAX_SLOTS_CHANGE) {
-            // Eventos informativos de control ACL
         } else if (code == HCI_EVT_HARDWARE_ERROR && len >= 3) {
             LogError("[BT-HCI] Hardware Error code=0x%02X.", static_cast<unsigned>(evt[2]));
         } else if (code == HCI_EVT_CONN_REQ && len >= 12) {
@@ -1250,10 +1190,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                 const bool canAccept = (m_aclHandle == 0u) ||
                                        ((inPeripheral || inCod == 0u) && BtHid_HasFreeSlot());
                 if (canAccept) {
-                    // Si el mismo dispositivo intenta reconectarse, debe poder
-                    // entrar aunque haya un page saliente pendiente. Cancelar
-                    // cualquier page en curso (aunque sea a otro equipo): la
-                    // conexion que inicia el dispositivo tiene prioridad.
                     bool outgoingPage = false;
                     if (m_hidPendingConnect) {
                         m_transport.sendHciCmd(HCI_OP_CREATE_CONNECTION_CANCEL,
@@ -1276,9 +1212,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                     m_pendingInCod = inCod;
                     u8 acceptParams[7];
                     memcpy(&acceptParams[0], &evt[2], 6);
-                    // El dongle debe quedar como Master/Central de la piconet
-                    // para poder atender varios mandos simultaneos en el mismo
-                    // ACL piconet. 0x00 = Become Master; 0x01 = Remain Slave.
                     acceptParams[6] = inPeripheral ? 0x00u : 0x01u;
                     LogInfo("[BT-ACL] Aceptando conexion entrante CoD=0x%06X role=%s...",
                             static_cast<unsigned>(inCod),
@@ -1290,7 +1223,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
             u8  status   = evt[2];
             u16 handle   = BT_READ_LE16(&evt[3]) & 0x0FFFu;
             u8  linkType = evt[11];
-            if (linkType == 0x01u) { // ACL
+            if (linkType == 0x01u) {
                 if (m_hidPendingConnect && memcmp(&evt[5], m_hidPendingTarget.bdAddr, 6) == 0) {
                     m_hidPendingConnect = false;
                     m_hidPendingMs      = 0u;
@@ -1302,19 +1235,15 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         lstoParams[3] = 0x7Du;
                         m_transport.sendHciCmd(HCI_OP_WRITE_LINK_SUPERVISION_TO, lstoParams, sizeof(lstoParams));
 
-                        // Desactivar Sniff/Hold/Park tambien en enlaces HID
-                        // salientes (antes solo se hacia en los entrantes).
                         u8 lpParams[4];
                         memcpy(&lpParams[0], &hLe, 2);
-                        lpParams[2] = 0x00u; // Sin Role Switch: dongle siempre Master/Central
+                        lpParams[2] = 0x00u;
                         lpParams[3] = 0x00u;
                         m_transport.sendHciCmd(HCI_OP_WRITE_LINK_POLICY, lpParams, sizeof(lpParams));
 
                         AllocHidReasmSlot(handle);
                         BtHid_OnAclConnected(handle, &evt[5], m_hidPendingTarget.macStr,
                                              m_hidPendingTarget.name, m_hidPendingTarget.classOfDevice, true);
-                        // Mantener Page Scan activo para que un 2o/3er/4o mando pueda
-                        // reconectar entrante sin reiniciar el dongle (#36).
                         if (!m_streamActive) {
                             u8 scanEn = 0x02u;
                             m_transport.sendHciCmd(HCI_OP_WRITE_SCAN_ENABLE, &scanEn, 1u);
@@ -1326,15 +1255,12 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         } else {
                             LogError("[BT-HID] Connection Complete fallo status=0x%02X [%s].",
                                      static_cast<unsigned>(status), m_hidPendingTarget.macStr);
-                            // Page Timeout (0x04) es normal en reconexion silenciosa:
-                            // no se muestra aviso para no interferir con el dashboard.
                             if (status != 0x04u) {
                                 ShowConsoleNotification(L"AnyLink 360: Bluetooth error");
                             }
                         }
                     }
                 } else if (m_aclHandle != 0u) {
-                    // Canal audio ocupado: aceptar periferico entrante en Multi-ACL sin cortar audio
                     if (status == 0x00u) {
                         char macStr[18];
                         FormatBtMacStack(&evt[5], macStr);
@@ -1343,8 +1269,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         if (inCod == 0u && mIdx >= 0) inCod = m_savedMeta[mIdx].cod;
                         const u32 inMajor = (inCod >> 8) & 0x1Fu;
                         if (inCod != 0u && inMajor == 0x04u) {
-                            // Ya hay audio activo y entra OTRO dispositivo de audio:
-                            // no debe registrarse como HID (eso corrompe el stack).
                             LogInfo("[BT-ACL] Segundo audio con audio activo; se rechaza h=0x%04X.",
                                     static_cast<unsigned>(handle));
                             DisconnectAclHandle(handle);
@@ -1361,7 +1285,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
 
                             u8 lpParams[4];
                             memcpy(&lpParams[0], &hLe, 2);
-                            lpParams[2] = 0x00u; // Sin Sniff/Hold/Park ni Role Switch: dongle Master/Central
+                            lpParams[2] = 0x00u;
                             lpParams[3] = 0x00u;
                             m_transport.sendHciCmd(HCI_OP_WRITE_LINK_POLICY, lpParams, sizeof(lpParams));
 
@@ -1398,7 +1322,6 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                         const bool peripheral = IsPeripheralClassOfDevice(cod) || savedIsHid ||
                                                 IsControllerNameHint(useName);
 
-                        // Link Supervision Timeout a 20s (0x7D00 slots * 0.625ms) y politica sin Sniff/Hold/Park
                         u8 lstoParams[4];
                         u16 hLe = BT_LE16(handle);
                         memcpy(&lstoParams[0], &hLe, 2);
@@ -1408,15 +1331,12 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
 
                         u8 lpParams[4];
                         memcpy(&lpParams[0], &hLe, 2);
-                        lpParams[2] = 0x00u; // Sin Role Switch: dongle siempre Master/Central; desactiva Sniff/Hold/Park en este enlace
+                        lpParams[2] = 0x00u;
                         lpParams[3] = 0x00u;
                         m_transport.sendHciCmd(HCI_OP_WRITE_LINK_POLICY, lpParams, sizeof(lpParams));
 
                         if (peripheral) {
                             m_hidDetected = true;
-                            // El periferico se sirve por HIDP: liberar cualquier
-                            // estado de page/AVDTP pendiente para que el timeout
-                            // de 20 s no desconecte el ACL HID.
                             m_state             = BT_CONN_IDLE;
                             m_hidPendingConnect = false;
                             m_hidPendingMs      = 0u;
@@ -1578,11 +1498,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
             const L2capConnReq* creq = reinterpret_cast<const L2capConnReq*>(body);
             u16 psm        = BT_LE16(creq->psmLe);
             u16 remoteScid = BT_LE16(creq->scidLe);
-            // Los headsets baratos (p. ej. GM-12) reintentan AVRCP (0x0017) cada
-            // ~1 s aunque se les rechace. Cada reintento implica log sincrono a
-            // disco + respuesta TX; con un mando BT ademas conectado esa tormenta
-            // puede congelar la consola. Silenciar log y respuesta de reintentos
-            // del MISMO PSM durante 5 s (se sigue rechazando el primero).
             static u16   s_lastRejectPsm = 0xFFFFu;
             static DWORD s_lastRejectMs  = 0u;
             const DWORD nowRejMs = AnyLink_NowMs();
@@ -1627,8 +1542,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                 SendL2capConnRsp(sig->id, 0x0000u, remoteScid, 0x0004u, 0x0000u);
             } else {
                 if (repeatedUnknown) {
-                    // reintento del mismo PSM no soportado: silenciar sin responder
-                    // (el dispositivo espaciara los reintentos por el timeout L2CAP)
                 } else {
                     s_lastRejectPsm = psm;
                     s_lastRejectMs  = nowRejMs;
@@ -1673,8 +1586,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                 m_transport.sendHciCmd(HCI_OP_AUTH_REQUESTED, authParams, sizeof(authParams));
             } else {
                 if (m_hidDetected) {
-                    // Un mando/teclado/raton rechaza A2DP: es lo esperado, no
-                    // un fallo de audio. No se marca la conexion como fallida.
                     LogInfo("[BT-HID] Rechazo A2DP esperado en periferico HID "
                             "(SCID=0x%04X res=0x%04X); no se toca audio.",
                             static_cast<unsigned>(scid), static_cast<unsigned>(result));
@@ -1768,10 +1679,6 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
             } else if (dcid == L2CAP_SCID_AVDTP_MEDIA || dcid == L2CAP_SCID_AVDTP_SIG) {
                 m_streamActive = false;
                 m_avdtpStage   = AVDTP_STAGE_NONE;
-                // Limpiar el estado del canal cerrado de inmediato (no esperar al
-                // HCI Disconnection Complete). Evita usar DCIDs/estado obsoletos en
-                // la ventana entre el cierre L2CAP y la desconexion HCI, que es lo
-                // que dejaba la reconexion en un estado inconsistente y podia crashear.
                 if (dcid == L2CAP_SCID_AVDTP_SIG) {
                     m_avdtpSigDcid       = 0;
                     m_avdtpSigLocalConf  = false;
@@ -1793,15 +1700,11 @@ void BtStack::HandleL2capSignaling(const u8* sigData, u16 sigLen) {
                             static_cast<unsigned>(badDelta), scanActive);
                 }
                 if (dcid == L2CAP_SCID_AVDTP_SIG) {
-                    // El canal de control cerro: la sesion AVDTP anterior ya no es
-                    // reutilizable. Desconectar el ACL para permitir una reconexion limpia.
                     m_state = BT_CONN_FAILED;
                     if (m_aclHandle != 0u) {
                         DisconnectAclHandle(m_aclHandle);
                     }
                 } else {
-                    // Solo cerro media: dar una oportunidad acotada a que el remoto
-                    // vuelva a abrirla; Tick() cerrara el ACL si expira el timeout.
                     m_state     = BT_CONN_AVDTP_SIGNALING;
                     m_elapsedMs = 0u;
                 }
@@ -1830,16 +1733,16 @@ void BtStack::HandleSdpRequest(const u8* data, u16 len) {
     const u16 avail  = static_cast<u16>(len - 5u);
     const u16 inspectLen = (paramLen < avail) ? paramLen : avail;
 
-    bool match = SdpBufferContainsUuid16(params, inspectLen, 0x110Au) || // AudioSource
-                 SdpBufferContainsUuid16(params, inspectLen, 0x110Du) || // A2DP
-                 SdpBufferContainsUuid16(params, inspectLen, 0x0019u) || // AVDTP
-                 SdpBufferContainsUuid16(params, inspectLen, 0x0100u) || // L2CAP
-                 SdpBufferContainsUuid16(params, inspectLen, 0x1002u);   // PublicBrowseRoot
+    bool match = SdpBufferContainsUuid16(params, inspectLen, 0x110Au) ||
+                 SdpBufferContainsUuid16(params, inspectLen, 0x110Du) ||
+                 SdpBufferContainsUuid16(params, inspectLen, 0x0019u) ||
+                 SdpBufferContainsUuid16(params, inspectLen, 0x0100u) ||
+                 SdpBufferContainsUuid16(params, inspectLen, 0x1002u);
 
     u8 rsp[96];
     u16 rspLen = 0;
 
-    if (pduId == 0x06u) { // SDP_ServiceSearchAttributeRequest -> 0x07
+    if (pduId == 0x06u) {
         rsp[0] = 0x07u;
         rsp[1] = txHi;
         rsp[2] = txLo;
@@ -1854,7 +1757,7 @@ void BtStack::HandleSdpRequest(const u8* data, u16 len) {
             rsp[9] = 0x35u;
             rsp[10] = 64u;
             memcpy(&rsp[11], kA2dpSourceSdpAttrs, 64u);
-            rsp[75] = 0x00u; // ContinuationState = 0
+            rsp[75] = 0x00u;
             rspLen = 76u;
         } else {
             rsp[3] = 0x00u;
@@ -1866,7 +1769,7 @@ void BtStack::HandleSdpRequest(const u8* data, u16 len) {
             rsp[9] = 0x00u;
             rspLen = 10u;
         }
-    } else if (pduId == 0x02u) { // SDP_ServiceSearchRequest -> 0x03
+    } else if (pduId == 0x02u) {
         rsp[0] = 0x03u;
         rsp[1] = txHi;
         rsp[2] = txLo;
@@ -1886,7 +1789,7 @@ void BtStack::HandleSdpRequest(const u8* data, u16 len) {
             rsp[9] = 0x00u;
             rspLen = 10u;
         }
-    } else if (pduId == 0x04u) { // SDP_ServiceAttributeRequest -> 0x05
+    } else if (pduId == 0x04u) {
         if (!match && inspectLen >= 4u &&
             params[0] == 0x00u && params[1] == 0x01u &&
             params[2] == 0x00u && params[3] == 0x01u) {
@@ -1945,28 +1848,26 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
             static_cast<unsigned>(pLen));
 
     if (pktType != 0x00u) {
-        return; // Solo paquetes AVDTP simples en Fase 2.3
+        return;
     }
 
     if (msgType == AVDTP_MSG_COMMAND) {
         if (sigId == AVDTP_SIG_DISCOVER) {
             u8 seps[2];
             seps[0] = static_cast<u8>((m_localSeid & 0x3Fu) << 2);
-            seps[1] = 0x00u; // Audio (0) | SRC (0)
+            seps[1] = 0x00u;
             SendAvdtpResponse(txLabel, AVDTP_MSG_RESPONSE_ACCEPT, sigId, seps, sizeof(seps));
         } else if (sigId == AVDTP_SIG_GET_CAPABILITIES || sigId == AVDTP_SIG_GET_ALL_CAPABILITIES) {
-            // 10 bytes completos: MediaTransport (2B) + MediaCodec SBC (8B incl. min/max bitpool)
             u8 caps[10] = {
                 0x01u, 0x00u,
                 0x07u, 0x06u, 0x00u, 0x00u,
-                0x33u, // 44.1/48kHz + Stereo/JointStereo
-                0x15u, // 16 blocks + 8 subbands + Loudness
-                0x02u, // min bitpool = 2
-                0x35u  // max bitpool = 53
+                0x33u,
+                0x15u,
+                0x02u,
+                0x35u
             };
             SendAvdtpResponse(txLabel, AVDTP_MSG_RESPONSE_ACCEPT, sigId, caps, sizeof(caps));
         } else if (sigId == AVDTP_SIG_SET_CONFIGURATION) {
-            // Extraer parametros SBC si el sink envio SetConfiguration
             if (pLen >= 10u) {
                 u16 pos = 2u;
                 while (pos + 2u <= pLen) {
@@ -2039,7 +1940,7 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
         for (u16 i = 0; i + 1u < pLen; i += 2u) {
             u8 seid      = static_cast<u8>((params[i] >> 2) & 0x3Fu);
             u8 mediaType = static_cast<u8>((params[i + 1u] >> 4) & 0x0Fu);
-            u8 tsep      = static_cast<u8>((params[i + 1u] >> 3) & 0x01u); // 1 = Sink
+            u8 tsep      = static_cast<u8>((params[i + 1u] >> 3) & 0x01u);
             if (mediaType == 0x00u && tsep == 0x01u && seid != 0u) {
                 chosenSeid = seid;
                 break;
@@ -2072,8 +1973,8 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
             if (pos + 2u + lenCat > pLen) break;
             if (cat == 0x07u && lenCat >= 6u && params[pos + 2u] == 0x00u && params[pos + 3u] == 0x00u) {
                 foundSbc = true;
-                u8 b0    = params[pos + 4u]; // [freq 4b | chMode 4b]
-                u8 b1    = params[pos + 5u]; // [blocks 4b | subbands 2b | alloc 2b]
+                u8 b0    = params[pos + 4u];
+                u8 b1    = params[pos + 5u];
                 u8 minBp = params[pos + 6u];
                 u8 maxBp = params[pos + 7u];
                 LogInfo("[BT-AVDTP] Sink SBC caps: b0=0x%02X b1=0x%02X bp=%u..%u",
@@ -2083,16 +1984,11 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
                         static_cast<unsigned>(maxBp));
 
                 chosenRate = ((b0 & 0x10u) != 0u) ? 48000 : 44100;
-                // BT360 (audio validado) usa Joint Stereo: misma tasa de bits util
-                // con tramas de ~89 B y permite 7 tramas/paquete.
                 if ((b0 & 0x01u) != 0u) {
-                    chosenJoint = true;  // Joint Stereo preferido
+                    chosenJoint = true;
                 } else if ((b0 & 0x02u) != 0u) {
-                    chosenJoint = false; // Stereo fallback
+                    chosenJoint = false;
                 }
-                // Bitpool: la ruta validada usa joint stereo bp38 (tramas ~89 B,
-                // 7 por paquete en ACL de 640 B). El modo HQ sube a 45/53 y es
-                // opt-in porque el encoder SBC no esta validado a ese bitpool.
                 if (m_audioQuality == 0u) {
                     chosenBitpool = 38u;
                 } else {
@@ -2128,20 +2024,19 @@ void BtStack::HandleAvdtpSignaling(const u8* data, u16 len) {
                 static_cast<unsigned>(cfgMinBp),
                 static_cast<unsigned>(allocBit));
 
-        // AVDTP Set Configuration: [ACP SEID, INT SEID, Cat1(MediaTransport), Cat7(MediaCodec SBC 6B)]
         const u8 freqBit = (m_sampleRate == 44100) ? 0x20u : 0x10u;
         const u8 modeBit = m_jointStereo ? 0x01u : 0x02u;
         u8 cfg[12];
         cfg[0]  = static_cast<u8>((m_remoteSeid & 0x3Fu) << 2);
         cfg[1]  = static_cast<u8>((m_localSeid & 0x3Fu) << 2);
-        cfg[2]  = 0x01u; // Media Transport
+        cfg[2]  = 0x01u;
         cfg[3]  = 0x00u;
-        cfg[4]  = 0x07u; // Media Codec
+        cfg[4]  = 0x07u;
         cfg[5]  = 0x06u;
-        cfg[6]  = 0x00u; // Audio
-        cfg[7]  = 0x00u; // SBC
+        cfg[6]  = 0x00u;
+        cfg[7]  = 0x00u;
         cfg[8]  = static_cast<u8>(freqBit | modeBit);
-        cfg[9]  = static_cast<u8>(0x14u | allocBit); // 16 blocks (0x10) | 8 subbands (0x04) | alloc
+        cfg[9]  = static_cast<u8>(0x14u | allocBit);
         cfg[10] = cfgMinBp;
         cfg[11] = m_bitpool;
         SendAvdtpCommand(AVDTP_SIG_SET_CONFIGURATION, cfg, sizeof(cfg));
@@ -2340,9 +2235,8 @@ bool BtStack::SendA2dpMediaPacket(const u8* sbcFrames, u16 sbcBytes, u8 frameCou
     }
 
     u8 rtpAndSbc[704];
-    // Cabecera RTP de 12 bytes (Big-Endian según RFC 3550 / A2DP)
-    rtpAndSbc[0] = 0x80u; // V=2, P=0, X=0, CC=0
-    rtpAndSbc[1] = 0x60u; // M=0, PT=96 (Dynamic SBC)
+    rtpAndSbc[0] = 0x80u;
+    rtpAndSbc[1] = 0x60u;
     rtpAndSbc[2] = static_cast<u8>((m_rtpSeqNum >> 8) & 0xFFu);
     rtpAndSbc[3] = static_cast<u8>(m_rtpSeqNum & 0xFFu);
     rtpAndSbc[4] = static_cast<u8>((m_rtpTimestamp >> 24) & 0xFFu);
@@ -2353,7 +2247,6 @@ bool BtStack::SendA2dpMediaPacket(const u8* sbcFrames, u16 sbcBytes, u8 frameCou
     rtpAndSbc[9]  = 0x0Au;
     rtpAndSbc[10] = 0x2Du;
     rtpAndSbc[11] = 0x01u;
-    // Cabecera payload SBC (1 byte): F=0 S=0 L=0 | NumFrames
     rtpAndSbc[12] = static_cast<u8>(frameCount & 0x0Fu);
     memcpy(&rtpAndSbc[13], sbcFrames, sbcBytes);
 
@@ -2373,15 +2266,10 @@ void BtStack::Tick(u32 elapsedMs) {
             hogpActive, m_streamActive, m_brInquiryActive, false,
             IsAudioBusy(), m_hidPendingConnect);
         if (radioBusy) {
-            // No competir con A2DP/AVDTP/HFP, Inquiry BR/EDR ni paginas de
-            // conexion: el escaneo LE se pausa y se reanuda cuando la radio
-            // queda libre (con enfriamiento para no saturar el controlador).
             m_bleRetryMs = 0u;
             m_bleScanActiveMs = 0u;
             if (BleLink_IsScanning()) BleLink_StopScan();
         } else if (BleLink_IsScanning()) {
-            // Ciclo de trabajo en reposo (4 s ON / 5 s OFF): mantiene deteccion
-            // automatica de mandos BLE sin dejar el escaneo activo 100 % en Realtek.
             m_bleScanActiveMs += elapsedMs;
             if (BtScanPolicy::ShouldStopIdleBleScan(true, m_bleScanActiveMs)) {
                 m_bleScanActiveMs = 0u;
@@ -2412,18 +2300,8 @@ void BtStack::Tick(u32 elapsedMs) {
         }
     }
 
-    // Recuperacion de creditos ACL. IMPORTANTE: debe ejecutarse tambien SIN
-    // audio activo. El gate de creditos de SendL2capDataOnHandle se aplica a
-    // TODO paquete ACL (incluidos los del mando HID). Si con varios mandos se
-    // perdia un "Number of Completed Packets" y no habia A2DP sonando, el
-    // contador quedaba clavado en el maximo, el gate bloqueaba para siempre
-    // toda transmision HID y los mandos dejaban de responder (parecia un
-    // congelamiento). Antes este bloque estaba dentro de `if (m_streamActive)`.
     if (m_inFlightAclPackets > 0u) {
         m_creditWaitMs += elapsedMs;
-        // 250 ms era demasiado agresivo: con 4 buffers ACL, resetear el
-        // contador mientras habia paquetes en vuelo provocaba over-send y
-        // cortes de audio. 1.2 s solo recupera un evento realmente perdido.
         if (m_creditWaitMs >= 1200u) {
             if (g_creditRecoveryLogs < 5u) {
                 ++g_creditRecoveryLogs;

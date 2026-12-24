@@ -1,9 +1,5 @@
 #pragma once
 
-// Politicas puras de estabilidad HID USB, handshake Switch Pro (#55) y
-// reutilizacion segura de slots virtuales XInput (sin dependencias de XDK).
-// Compartidas entre el plugin (MSVC PPC) y las pruebas host.
-
 #include <stdint.h>
 
 enum HidCloseAction {
@@ -13,9 +9,6 @@ enum HidCloseAction {
 };
 
 struct HidClosePolicy {
-    // Espera a que terminen todas las transferencias en vuelo (IN/OUT/CTRL/cbDepth)
-    // antes de cerrar endpoints. Si excede el tiempo maximo, pasa a CUARENTENA
-    // (fail-closed): NUNCA continua hacia RemoveDeviceComplete con TRBs vivos.
     static int EvaluateTransferWait(bool anyTransferBusy,
                                     uint32_t elapsedMs,
                                     uint32_t timeoutMs) {
@@ -24,9 +17,6 @@ struct HidClosePolicy {
         return HID_CLOSE_WAIT;
     }
 
-    // Espera el acuse de cierre de cada endpoint (epIn / epOut / ep0).
-    // Si un endpoint no completa su cierre a tiempo, pasa a CUARENTENA:
-    // NUNCA salta el cierre ni llama a UsbdRemoveDeviceComplete con endpoints abiertos.
     static int EvaluateEndpointCloseWait(bool closeDone,
                                          uint32_t stepElapsedMs,
                                          uint32_t stepTimeoutMs) {
@@ -35,8 +25,6 @@ struct HidClosePolicy {
         return HID_CLOSE_WAIT;
     }
 
-    // Solo es seguro completar UsbdRemoveDeviceComplete cuando USBD solicito
-    // la retirada, no queda ningun TRB activo y todos los endpoints cerraron.
     static bool CanCompleteUsbdRemove(bool allTransfersIdle,
                                       bool allEndpointsClosed,
                                       bool usbdRequestedRemove) {
@@ -44,9 +32,6 @@ struct HidClosePolicy {
     }
 };
 
-// Enfriamiento tras desvincular un slot virtual XInput antes de reutilizar
-// el mismo (uid, ctx) para otro mando (ej. desconectar PS5 + conectar Series S
-// con 3 mandos 360 originales activos). Da tiempo a XAM a terminar el unbind.
 struct XvSlotRebindPolicy {
     static const uint32_t kDefaultCooldownMs = 200u;
 
@@ -57,9 +42,6 @@ struct XvSlotRebindPolicy {
     }
 };
 
-// Maquina de estados no bloqueante para handshake USB de Nintendo Switch Pro
-// y clones (NexiGo NS32, issue #55). Arma Interrupt IN ANTES de enviar 80 02
-// y 80 04, evitando llenar el FIFO IN y provocar reinicios USB en bucle.
 enum SwitchProHsState {
     SW_HS_IDLE      = 0,
     SW_HS_WAIT_INIT = 1,
@@ -82,10 +64,7 @@ struct SwitchProHandshakePolicy {
     static const uint32_t kFullModeRetryMs  = 1200u;
     static const uint8_t  kMaxFullRetries   = 3u;
 
-    // Steam Controller y Switch Pro no deben publicar pad.valid=1 hasta recibir
-    // un reporte real decodificado (evita jugadores fantasma P2..P4 en reconexion).
     static bool ShouldStartPadValid(uint8_t hidFamily) {
-        // HID_FAMILY_SWITCH_PRO = 3, HID_FAMILY_STEAM = 12
         return (hidFamily != 3u && hidFamily != 12u);
     }
 

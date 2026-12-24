@@ -78,8 +78,6 @@ bool ReadRomVersion(BtChipsetContext* ctx, u8* outRom) {
     return false;
 }
 
-// Envia un firmware Realtek ya seleccionado (EPATCH "Realtech", RTBTCore v2 o
-// binario plano) + config por streaming. No carga archivos en RAM.
 bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
                      FwFile* cfg, const char* cfgName) {
     u8 evt[260]; u16 evtLen = 0;
@@ -337,7 +335,7 @@ bool DownloadRealtek(BtChipsetContext* ctx, FwFile* fw, const char* fwName,
     return ok;
 }
 
-} // namespace
+}
 
 bool BtRealtek_Match(const BtChipsetContext* ctx) {
     if (!ctx) return false;
@@ -364,12 +362,7 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
     ctx->firmwareState = BTC_FW_NOT_ATTEMPTED;
     ctx->firmwareRequired = true;
 
-    const char* primary = NULL;
-    if (ctx->fwOverride && ctx->fwOverride[0]) {
-        primary = ctx->fwOverride;
-    } else {
-        primary = ResolveByVersion(ctx->lmpSubversion, ctx->hciRevision);
-    }
+    const char* primary = ResolveByVersion(ctx->lmpSubversion, ctx->hciRevision);
     if (!primary) {
         if (ctx->lmpSubversion == 0xD922u && ctx->hciRevision == 0xDFC6u) {
             ctx->firmwareState = BTC_FW_NOT_NEEDED;
@@ -393,7 +386,7 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
 
     const char* alt1 = NULL;
     const char* alt2 = NULL;
-    if (!(ctx->fwOverride && ctx->fwOverride[0])) {
+    {
         if (strcmp(primary, "rtl8852cu_fw_v2.bin") == 0) alt1 = "rtl8852cu_fw.bin";
         else if (strcmp(primary, "rtl8852cu_fw.bin") == 0) alt1 = "rtl8852cu_fw_v2.bin";
         else if (strcmp(primary, "rtl8761bu_fw.bin") == 0) alt1 = "rtl8761b_fw.bin";
@@ -405,8 +398,6 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
         else if (strcmp(primary, "rtl8723cs_xx_fw.bin") == 0) { alt1 = "rtl8723b_fw.bin"; alt2 = "rtl8723bs_fw.bin"; }
         else if (strcmp(primary, "rtl8723b_fw.bin") == 0) alt1 = "rtl8723bs_fw.bin";
     }
-    // Fallbacks por VID:PID usados por el instalador de PC
-    // (bt_<vid>_<pid>_fw.bin) y por el nombre canonico si hay override.
     char vidPidFw[48];
     _snprintf(vidPidFw, sizeof(vidPidFw) - 1u, "bt_%04x_%04x_fw.bin",
               static_cast<unsigned>(ctx->vendorId), static_cast<unsigned>(ctx->productId));
@@ -417,9 +408,6 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
     names[nameCount++] = primary;
     if (alt1) names[nameCount++] = alt1;
     if (alt2) names[nameCount++] = alt2;
-    if (ctx->fwOverride && ctx->fwOverride[0] && resolved && strcmp(resolved, primary) != 0) {
-        names[nameCount++] = resolved;
-    }
     if (strcmp(vidPidFw, primary) != 0) names[nameCount++] = vidPidFw;
 
     char fwPath[320];
@@ -447,12 +435,7 @@ bool BtRealtek_LoadFirmware(BtChipsetContext* ctx) {
     }
 
     char cfgName[80] = "";
-    if (ctx->cfgOverride && ctx->cfgOverride[0]) {
-        _snprintf(cfgName, sizeof(cfgName) - 1u, "%s", ctx->cfgOverride);
-        cfgName[sizeof(cfgName) - 1u] = '\0';
-    } else {
-        MakeConfigName(chosen, cfgName, sizeof(cfgName));
-    }
+    MakeConfigName(chosen, cfgName, sizeof(cfgName));
 
     FwFile fw;
     if (!FwStore_Open(fwPath, &fw)) {

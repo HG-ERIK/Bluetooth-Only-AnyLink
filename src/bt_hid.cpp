@@ -87,7 +87,7 @@ struct BtHidSlot {
     BtHidStage stage;
     u32        stageElapsedMs;
     bool       initiator;
-    u8         chRetry;   // reintentos de apertura de canales L2CAP HID
+    u8         chRetry;
 
     u16 aclHandle;
     u8  bdAddr[6];
@@ -126,8 +126,8 @@ struct BtHidSlot {
     u16  lastRightMotor;
     u32  readyElapsedMs;
     u32  lastRumbleMs;
-    u8   switchFull;      // ya llego algun informe 0x30 (modo completo)
-    u32  switchRetryMs;   // ultimo reintento del subcomando 0x03 0x30
+    u8   switchFull;
+    u32  switchRetryMs;
 
     volatile LONG guideLatched;
     volatile LONG targetLeftMotor;
@@ -162,7 +162,6 @@ static u8             g_pairedTail = 0u;
 
 static BtHidTransport g_tr;
 
-// Audio por jack DS4 por Bluetooth (experimental): SBC 32 kHz en el informe 0x11.
 static AudioCapture* g_btAudioCapture = NULL;
 static volatile LONG g_btDs4AudioEnabled = 0;
 static SbcEncoder    g_btDs4Sbc;
@@ -214,8 +213,6 @@ static bool IsIpegaPad(const BtHidSlot& s) {
 }
 
 static void ApplyCodKind(BtHidSlot& s) {
-    // iPega suele anunciar Class of Device de teclado aunque sea un mando.
-    // Nunca degradarlo a teclado.
     if (IsIpegaPad(s)) {
         s.info.kind = HID_KIND_GAMEPAD;
         s.info.family = HID_FAMILY_GENERIC;
@@ -223,14 +220,9 @@ static void ApplyCodKind(BtHidSlot& s) {
         s.info.brand = HID_BRAND_IPEGA;
         return;
     }
-    // Si el descriptor HID ya confirmo un gamepad, el Class of Device no puede
-    // degradarlo a teclado/raton. Muchos iPega/clones anuncian CoD de teclado.
     if (s.info.fieldCount > 0u && s.info.kind == HID_KIND_GAMEPAD) {
         return;
     }
-    // BT360 identifica el mando por VID/PID/nombre, no por Class of Device.
-    // Muchos clones (GameSir en modo DS4, "Wireless Controller", etc.) anuncian
-    // CoD de teclado aunque sean mandos: nunca degradar un mando ya identificado.
     const bool knownPad = (s.info.family != HID_FAMILY_GENERIC) ||
                           (s.info.brand != HID_BRAND_GENERIC);
     if (knownPad && s.info.kind == HID_KIND_GAMEPAD) {
@@ -239,9 +231,6 @@ static void ApplyCodKind(BtHidSlot& s) {
     if (s.classOfDevice == 0u) return;
     const u32 major = (s.classOfDevice >> 8) & 0x1Fu;
     if (major != 0x05u) return;
-    // Un nombre que delata mando/control (iPega, PG-, GameSir, 8BitDo,
-    // Gamepad, Controller...) no debe degradarse a teclado/raton aunque el CoD
-    // del periferico anuncie teclado (muy comun en clones iPega/hibridos).
     if (ContainsNoCaseAscii(s.remoteName, "gamepad") ||
         ContainsNoCaseAscii(s.remoteName, "game pad") ||
         ContainsNoCaseAscii(s.remoteName, "controller") ||
@@ -358,9 +347,6 @@ static void InferProfileFromName(const char* name, HidDeviceInfo& info) {
                ContainsNoCaseAscii(name, "Flydigi") ||
                ContainsNoCaseAscii(name, "Direwolf") ||
                ContainsNoCaseAscii(name, "APEX")) {
-        // Vader 4 Pro por Bluetooth (D7D7:0041): DInput de 15 bytes. El
-        // reporte BLE/HOGP se decodifica ademas con su Report Map; aqui se
-        // cubre el caso de un enlace HID clasico con el mismo nombre.
         info.brand    = HID_BRAND_GENERIC;
         info.model    = HID_MODEL_GENERIC;
         info.protocol = HID_PROTO_GENERIC;
@@ -495,19 +481,15 @@ static void SendSdpHidQuery(BtHidSlot& s) {
 
     u8 pkt[48];
     const u16 paramLen = static_cast<u16>(15u + s.sdpContLen);
-    pkt[0] = 0x06u; // SDP_ServiceSearchAttributeRequest
+    pkt[0] = 0x06u;
     pkt[1] = static_cast<u8>((tx >> 8) & 0xFFu);
     pkt[2] = static_cast<u8>(tx & 0xFFu);
     pkt[3] = static_cast<u8>((paramLen >> 8) & 0xFFu);
     pkt[4] = static_cast<u8>(paramLen & 0xFFu);
-    // ServiceSearchPattern: { UUID16 0x1124 (HID) }
     pkt[5] = 0x35u; pkt[6] = 0x03u; pkt[7] = 0x19u; pkt[8] = 0x11u; pkt[9] = 0x24u;
-    // MaximumAttributeByteCount = 0x0200 (512)
     pkt[10] = 0x02u; pkt[11] = 0x00u;
-    // AttributeIDList: range 0x0000..0xFFFF
     pkt[12] = 0x35u; pkt[13] = 0x05u; pkt[14] = 0x0Au;
     pkt[15] = 0x00u; pkt[16] = 0x00u; pkt[17] = 0xFFu; pkt[18] = 0xFFu;
-    // ContinuationState
     pkt[19] = s.sdpContLen;
     if (s.sdpContLen > 0u && s.sdpContLen <= 16u) {
         memcpy(&pkt[20], s.sdpCont, s.sdpContLen);
@@ -530,7 +512,6 @@ static bool InfoLooksLikeSwitchPro(const HidDeviceInfo& info) {
 static void ParseSdpHidRecord(BtHidSlot& s) {
     if (s.sdpLen < 8u) return;
 
-    // Buscar atributo 0x0206 (HIDDescriptorList) -> descriptor tipo 0x22 + String (0x25/0x26).
     const u8* buf = s.sdpBuf;
     const u16 len = s.sdpLen;
     for (u16 i = 0; i + 8u < len; ++i) {
@@ -570,18 +551,12 @@ static void ParseSdpHidRecord(BtHidSlot& s) {
                                 s.info.brand = HID_BRAND_IPEGA;
                             } else if (keepFamily != HID_FAMILY_GENERIC ||
                                        keepBrand != HID_BRAND_GENERIC) {
-                                // BT360: el tipo de mando lo decide VID/PID/nombre y el
-                                // descriptor solo aporta el layout de campos. Evita que un
-                                // CoD/descriptor raro convierta el mando en teclado/raton.
                                 s.info.family   = keepFamily;
                                 s.info.brand    = keepBrand;
                                 s.info.model    = keepModel;
                                 s.info.protocol = keepProto;
                                 s.info.kind     = HID_KIND_GAMEPAD;
                             } else if (switchDesc) {
-                                // Clones Switch Pro con nombre raro (p.ej. TUYA_...):
-                                // el descriptor con Report IDs 0x30/0x21 los identifica y
-                                // permite enviar el handshake completo y no desconectar.
                                 s.info.kind     = HID_KIND_GAMEPAD;
                                 s.info.family   = HID_FAMILY_SWITCH_PRO;
                                 s.info.brand    = HID_BRAND_NINTENDO;
@@ -642,8 +617,6 @@ static u32 BtHidCrc32(const u8* data, u16 len) {
     return ~crc;
 }
 
-// CRC32 con byte semilla (0xA2 = cabecera HIDP de un Output Report por BT).
-// Es el que usa el DualShock 4 en su reporte 0x11.
 static u32 BtHidCrc32Seed(u8 seed, const u8* data, u16 len) {
     u32 crc = 0xFFFFFFFFu;
     crc ^= static_cast<u32>(seed);
@@ -665,8 +638,8 @@ static void SendPs3OutputReport(BtHidSlot& s, u16 left, u16 right, u8 playerIdx)
     if (!g_tr.sendL2capData || s.intrDcid == 0u) return;
     u8 buf[50];
     memset(buf, 0, sizeof(buf));
-    buf[0] = 0xA2u; // HIDP DATA | OUTPUT (canal Interrupt, PSM 0x13)
-    buf[1] = 0x01u; // Report ID 1
+    buf[0] = 0xA2u;
+    buf[1] = 0x01u;
     buf[3] = (right > 0u) ? 0xFEu : 0x00u;
     buf[4] = (right > 0u) ? 0x01u : 0x00u;
     buf[5] = (left > 0u)  ? 0xFEu : 0x00u;
@@ -680,25 +653,22 @@ static void SendPs3OutputReport(BtHidSlot& s, u16 left, u16 right, u8 playerIdx)
     g_tr.sendL2capData(s.aclHandle, s.intrDcid, buf, sizeof(buf));
 }
 
-// DualShock 4 por Bluetooth: Output Report 0x11 (78 bytes) + CRC32 semilla 0xA2.
-// El fork de BT360 lo usa; se envia solo cuando cambia la vibracion (no continuo)
-// para no colgar los clones.
 static void SendPs4BtOutput(BtHidSlot& s, u8 left, u8 right, u8 playerIdx) {
     if (!g_tr.sendL2capData || s.intrDcid == 0u) return;
     u8 pkt[79];
     memset(pkt, 0, sizeof(pkt));
-    pkt[0] = 0xA2u; // HIDP DATA | OUTPUT
-    u8* r = pkt + 1; // reporte 0x11 (78 bytes)
-    r[0]  = 0x11u;  // BT report ID
-    r[1]  = 0xC0u;  // poll rate + HID
-    r[3]  = 0x03u;  // habilitar rumble + lightbar
-    r[6]  = right;  // motor debil/derecho
-    r[7]  = left;   // motor fuerte/izquierdo
+    pkt[0] = 0xA2u;
+    u8* r = pkt + 1;
+    r[0]  = 0x11u;
+    r[1]  = 0xC0u;
+    r[3]  = 0x03u;
+    r[6]  = right;
+    r[7]  = left;
     static const u8 kRgb[4][3] = {
-        { 0x00u, 0xC0u, 0x18u }, // P1 verde
-        { 0xC0u, 0x00u, 0x08u }, // P2 rojo
-        { 0x00u, 0x18u, 0xC0u }, // P3 azul
-        { 0xC0u, 0x90u, 0x00u }  // P4 ambar
+        { 0x00u, 0xC0u, 0x18u },
+        { 0xC0u, 0x00u, 0x08u },
+        { 0x00u, 0x18u, 0xC0u },
+        { 0xC0u, 0x90u, 0x00u }
     };
     const u8 pi = static_cast<u8>(playerIdx & 3u);
     r[8]  = kRgb[pi][0];
@@ -712,9 +682,6 @@ static void SendPs4BtOutput(BtHidSlot& s, u8 left, u8 right, u8 playerIdx) {
     g_tr.sendL2capData(s.aclHandle, s.intrDcid, pkt, sizeof(pkt));
 }
 
-// Audio por jack DS4 por Bluetooth (experimental): codifica PCM a SBC 32 kHz
-// y lo envía en los bytes 20..73 del informe 0x11 (54 bytes). El rumble/LED va
-// en los bytes 6..10 y el CRC32 en 74..77.
 static void SendDs4BtAudio(BtHidSlot& s) {
     if (!g_tr.sendL2capData || s.intrDcid == 0u) return;
     if (InterlockedCompareExchange(&g_btDs4AudioEnabled, 0, 0) == 0) return;
@@ -769,8 +736,6 @@ static void SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
     const u8 right8 = static_cast<u8>((right >> 8) & 0xFFu);
 
     if (s.info.family == HID_FAMILY_PS4) {
-        // Vibracion DS4 por BT: reporte 0x11 solo al cambiar (el bucle no lo
-        // reenvia continuamente), con CRC correcto para los clones GameSir.
         SendPs4BtOutput(s, left8, right8, playerIdx);
     } else if (s.info.family == HID_FAMILY_PS5 && s.intrDcid != 0u) {
         u8 buf[79];
@@ -778,12 +743,12 @@ static void SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
         buf[0] = 0xA2u;
         buf[1] = 0x31u;
         buf[2] = 0x02u;
-        buf[3] = 0x03u; // COMPATIBLE_VIBRATION | HAPTICS_SELECT
-        buf[4] = 0x14u; // lightbar color (0x04) | player LEDs (0x10)
+        buf[3] = 0x03u;
+        buf[4] = 0x14u;
         buf[5] = right8;
         buf[6] = left8;
-        buf[41] = 0x06u; // COMPATIBLE_VIBRATION2 (0x04) | LIGHTBAR_SETUP_CONTROL_ENABLE (0x02)
-        buf[44] = 0x02u; // LIGHTBAR_SETUP_LIGHT_OUT
+        buf[41] = 0x06u;
+        buf[44] = 0x02u;
         static const u8 kPs5PlayerLedsBt[4] = { 0x04u, 0x0Au, 0x15u, 0x1Bu };
         buf[46] = kPs5PlayerLedsBt[playerIdx & 3u];
         if ((playerIdx & 3u) == 0u)      { buf[47] = 0x00u; buf[48] = 0x00u; buf[49] = 0x40u; }
@@ -819,7 +784,7 @@ static void SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
         u8 buf[10];
         buf[0] = 0xA2u;
         buf[1] = 0x03u;
-        buf[2] = 0x0Fu; // activar los 4 motores principales
+        buf[2] = 0x0Fu;
         buf[3] = 0x00u;
         buf[4] = 0x00u;
         buf[5] = left100;
@@ -838,10 +803,6 @@ static void SendSlotRumbleNow(BtHidSlot& s, u16 left, u16 right, u8 playerIdx) {
 
 static bool SendSwitchProSubcmd(BtHidSlot& s, u8 subcmd, u8 arg) {
     if (!g_tr.sendL2capData || s.intrDcid == 0u) return false;
-    // Reporte de salida 0x01 de Switch sobre HID Bluetooth: 0xA2 + report id +
-    // 49 bytes del reporte (contador, 8 rumble, subcomando, dato y relleno).
-    // Enviarlo de 13 bytes hacia que el Pro Controller ignorara el subcomando y
-    // siguiera en modo simple 0x3F (entradas erroneas y sticks inertes).
     u8 pkt[50];
     memset(pkt, 0, sizeof(pkt));
     pkt[0]  = 0xA2u;
@@ -854,9 +815,6 @@ static bool SendSwitchProSubcmd(BtHidSlot& s, u8 subcmd, u8 arg) {
     return g_tr.sendL2capData(s.aclHandle, s.intrDcid, pkt, sizeof(pkt));
 }
 
-// True si el slot corresponde a un DualShock 3 real o a un mando generico
-// (CoD periferico/gamepad) que en conexion entrante aun no fue identificado
-// por nombre. El DS3 necesita el SET_REPORT Feature 0xF4 para activarse.
 static bool IsDs3Candidate(const BtHidSlot& s) {
     if (s.info.family == HID_FAMILY_PS3) return true;
     if (s.info.family != HID_FAMILY_GENERIC) return false;
@@ -869,29 +827,22 @@ static void SendFamilyHandshake(BtHidSlot& s) {
     if (s.handshakeSent || !g_tr.sendL2capData) return;
     s.handshakeSent = true;
     if (IsDs3Candidate(s) && s.ctrlDcid != 0u) {
-        // Activacion DualShock 3 (SET_REPORT Feature 0xF4) sobre canal de
-        // control. Tambien para mandos genericos con CoD periferico/gamepad
-        // en conexion entrante (donde el nombre aun no llega y family=GENERIC).
         static const u8 kDs3BtEnable[6] = { 0x53u, 0xF4u, 0x42u, 0x03u, 0x00u, 0x00u };
         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs3BtEnable, sizeof(kDs3BtEnable));
         const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
         SendPs3OutputReport(s, 0u, 0u, static_cast<u8>(tp & 3));
     } else if (s.info.family == HID_FAMILY_PS4) {
-        // Al conectar, emitir el Output Report 0x11 (lightbar verde + rumble)
-        // para "reclamar" el mando y evitar la luz azul parpadeante. No se
-        // envia GET_REPORT Feature 0x02 (cuelga en clones).
         const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
         SendPs4BtOutput(s, 0u, 0u, static_cast<u8>(tp & 3));
     } else if (s.info.family == HID_FAMILY_PS5 && s.ctrlDcid != 0u) {
-        static const u8 kDs5Feat[2] = { 0x43u, 0x05u }; // GET_REPORT Feature 0x05
+        static const u8 kDs5Feat[2] = { 0x43u, 0x05u };
         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kDs5Feat, sizeof(kDs5Feat));
     } else if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u) {
         const LONG tp = InterlockedCompareExchange(&s.targetPlayer, 0, 0);
-        bool ok = SendSwitchProSubcmd(s, 0x48u, 0x01u); // habilitar vibracion
-        if (!SendSwitchProSubcmd(s, 0x03u, 0x30u)) ok = false; // reportes completos 0x30
-        if (!SendSwitchProSubcmd(s, 0x30u, static_cast<u8>(1u << (tp & 3)))) ok = false; // LED jugador
+        bool ok = SendSwitchProSubcmd(s, 0x48u, 0x01u);
+        if (!SendSwitchProSubcmd(s, 0x03u, 0x30u)) ok = false;
+        if (!SendSwitchProSubcmd(s, 0x30u, static_cast<u8>(1u << (tp & 3)))) ok = false;
         if (!ok) {
-            // los creditos ACL pueden estar llenos (A2DP activo): se reintenta en Tick
             s.handshakeSent = false;
         }
     } else if (s.info.family == HID_FAMILY_WII_REMOTE && s.intrDcid != 0u) {
@@ -899,18 +850,16 @@ static void SendFamilyHandshake(BtHidSlot& s) {
         const u8 led = static_cast<u8>((1u << (tp & 3)) << 4);
         const u8 out11[3] = { 0xA2u, 0x11u, led };
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, out11, sizeof(out11));
-        // Init de extension (Nunchuk/Classic): desactivar cifrado y preparar
-        // el puerto de extension. Son escrituras estandar de Wiimote.
         const u8 ext1[8] = { 0xA2u, 0x16u, 0x04u, 0xA4u, 0x00u, 0xF0u, 0x01u, 0x55u };
         const u8 ext2[8] = { 0xA2u, 0x16u, 0x04u, 0xA4u, 0x00u, 0xFBu, 0x01u, 0x00u };
         const u8 ext3[8] = { 0xA2u, 0x16u, 0x04u, 0xA4u, 0x00u, 0x40u, 0x01u, 0x00u };
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, ext1, sizeof(ext1));
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, ext2, sizeof(ext2));
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, ext3, sizeof(ext3));
-        const u8 out12[4] = { 0xA2u, 0x12u, 0x04u, 0x35u }; // continuo, core+accel+ext16
+        const u8 out12[4] = { 0xA2u, 0x12u, 0x04u, 0x35u };
         g_tr.sendL2capData(s.aclHandle, s.intrDcid, out12, sizeof(out12));
     } else if (s.ctrlDcid != 0u) {
-        static const u8 kSetReportProto[1] = { 0x71u }; // SET_PROTOCOL(Report)
+        static const u8 kSetReportProto[1] = { 0x71u };
         g_tr.sendL2capData(s.aclHandle, s.ctrlDcid, kSetReportProto, sizeof(kSetReportProto));
     }
 }
@@ -924,7 +873,7 @@ static void ActivateReadyIfOpen(int idx, BtHidSlot& s) {
     memset(&s.pad, 0, sizeof(s.pad));
     s.pad.hat     = 0xFFu;
     s.pad.battery = 0xFFu;
-    s.pad.valid   = 0u; // Se valida al llegar el primer reporte real de entrada.
+    s.pad.valid   = 0u;
     BuildDisplayName(s);
     s.stage = BTHID_STAGE_READY;
     s.stageElapsedMs = 0u;
@@ -968,7 +917,7 @@ static void HandleSdpResponse(int idx, BtHidSlot& s, const u8* data, u16 len) {
     }
     if (len < 7u) return;
     const u8 pdu = data[0];
-    if (pdu == 0x07u) { // SDP_ServiceSearchAttributeResponse
+    if (pdu == 0x07u) {
         const u16 byteCount = HidReadBe16(&data[5]);
         if (7u + byteCount <= len) {
             const u16 copyMax = static_cast<u16>(sizeof(s.sdpBuf) - s.sdpLen);
@@ -992,7 +941,7 @@ static void HandleSdpResponse(int idx, BtHidSlot& s, const u8* data, u16 len) {
             StartHidChannels(idx, s);
             return;
         }
-    } else if (pdu == 0x01u) { // SDP_ErrorResponse -> fail-open a canales HID
+    } else if (pdu == 0x01u) {
         StartHidChannels(idx, s);
     }
 }
@@ -1038,25 +987,17 @@ static bool DecodeGenericBtFallback(const u8* rep, u16 len, HidPadState& pad) {
         const u8 b0 = d[5];
         const u8 b1 = d[6];
         raw = static_cast<u32>(b0) | (static_cast<u32>(b1) << 8);
-        if (b0 & 0x01u) buttons |= 0x1000u; // A
-        if (b0 & 0x02u) buttons |= 0x2000u; // B
-        if (b0 & 0x08u) buttons |= 0x4000u; // X
-        if (b0 & 0x10u) buttons |= 0x8000u; // Y
-        if (b0 & 0x40u) buttons |= 0x0100u; // LB
-        if (b0 & 0x80u) buttons |= 0x0200u; // RB
-        if (b1 & 0x04u) buttons |= 0x0020u; // Back
-        if (b1 & 0x08u) buttons |= 0x0010u; // Start
-        if (b1 & 0x20u) buttons |= 0x0040u; // L3
-        if (b1 & 0x40u) buttons |= 0x0080u; // R3
-        // Gatillos: d[7]/d[8] son los ejes analogicos. Si el mando reporta un
-        // solo eje combinado (mismo valor), se separan con los bits digitales
-        // b1&0x01/0x02. Asi LT y RT no se pisan en modo Bluetooth (por cable
-        // usa otro decodificador).
+        if (b0 & 0x01u) buttons |= 0x1000u;
+        if (b0 & 0x02u) buttons |= 0x2000u;
+        if (b0 & 0x08u) buttons |= 0x4000u;
+        if (b0 & 0x10u) buttons |= 0x8000u;
+        if (b0 & 0x40u) buttons |= 0x0100u;
+        if (b0 & 0x80u) buttons |= 0x0200u;
+        if (b1 & 0x04u) buttons |= 0x0020u;
+        if (b1 & 0x08u) buttons |= 0x0010u;
+        if (b1 & 0x20u) buttons |= 0x0040u;
+        if (b1 & 0x40u) buttons |= 0x0080u;
         {
-            // Datos reales del iPega (log): Report 0x07 usa SOLO los bits
-            // b1&0x01 (LT) y b1&0x02 (RT). Los bytes d[7]/d[8] de este modelo
-            // llevan un valor comun que hacia que LT y RT se pisaran, asi que
-            // para 0x07 se ignoran y se usan exclusivamente los bits.
             if (rep[0] == 0x07u) {
                 lt = ((b1 & 0x01u) != 0u) ? 255u : 0u;
                 rt = ((b1 & 0x02u) != 0u) ? 255u : 0u;
@@ -1067,11 +1008,8 @@ static bool DecodeGenericBtFallback(const u8* rep, u16 len, HidPadState& pad) {
                 rt = bRt ? 255u : d[8];
             }
         }
-        // En este iPega, el bit d[9]&1 es L1 (LB), no Home: mapearlo a LB.
-        // No se mapea Guia a ciegas: b1&0x10 podia ser L1/extra y provocaba
-        // pulsaciones fantasma del boton Guia.
         if (rem >= 10u && (d[9] & 0x01u) != 0u) {
-            buttons |= 0x0100u; // LB / L1
+            buttons |= 0x0100u;
         }
     } else {
         lx = d[0]; ly = d[1]; rx = d[2]; ry = d[3];
@@ -1132,18 +1070,15 @@ static void ReadPadSnapshot(const BtHidSlot& s, HidPadState& out) {
 
 static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len) {
     if (!payload || len < 2u) return;
-    if (payload[0] != 0xA1u) return; // HIDP DATA | INPUT
+    if (payload[0] != 0xA1u) return;
 
     const u8* rep = payload + 1;
     const u16 repLen = static_cast<u16>(len - 1u);
 
     if (s.info.family == HID_FAMILY_SWITCH_PRO) {
         if (rep[0] == 0x30u) {
-            s.switchFull = 1u; // ya esta en modo completo: sticks de 12 bits
+            s.switchFull = 1u;
         } else if (rep[0] == 0x3Fu) {
-            // Reporte simple (solo botones/cruceta, sin sticks). Se ignora
-            // hasta que el subcomando 0x03 0x30 active el modo 0x30; antes se
-            // decodificaba como generico y el mando "se volvia loco".
             return;
         }
     }
@@ -1164,13 +1099,6 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
                 static_cast<unsigned>(repLen > 9 ? rep[9] : 0));
     }
 
-    // Diagnostico de cambios desactivado: escribir al log desde el hilo HID
-    // introducia latencia y volvia loco al iPega. Solo se conserva el primer
-    // raw report (arriba), que se emite una vez por slot.
-
-    // iPega/ShanWan/Android sin descriptor SDP: Report 0x07 de 10+ bytes.
-    // Muchos anuncian CoD de teclado aunque el reporte sea de gamepad.
-    // Reclasificar antes de la rama de teclado para no perder los ejes/botones.
     if (repLen >= 10u && rep[0] == 0x07u &&
         (s.info.fieldCount == 0u || s.info.family == HID_FAMILY_GENERIC)) {
         if (s.info.kind != HID_KIND_GAMEPAD) {
@@ -1207,9 +1135,6 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
         return;
     }
 
-    // El reporte 0x11 es DS4 Bluetooth extendido (78 bytes, +2 de cabecera).
-    // Reclasificar SIEMPRE que la familia siga generica, aunque el SDP haya
-    // aportado un descriptor de campos (clones con descriptor incompleto).
     if (s.info.family == HID_FAMILY_GENERIC && rep[0] == 0x11u && repLen >= 10u) {
         s.info.family = HID_FAMILY_PS4;
         s.info.brand = HID_BRAND_SONY;
@@ -1231,13 +1156,12 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
             s.info.protocol = HID_PROTO_SWITCH;
             s.info.hasReportIds = 1u;
         } else if (rep[0] == 0x3Fu && repLen == 12u) {
-            // Switch Pro en modo simple antes del subcomando 0x03 0x30.
             s.info.family = HID_FAMILY_SWITCH_PRO;
             s.info.brand = HID_BRAND_NINTENDO;
             s.info.model = HID_MODEL_SWITCH_PRO;
             s.info.protocol = HID_PROTO_SWITCH;
             s.info.hasReportIds = 1u;
-            return; // no decodificar como generico
+            return;
         } else if (rep[0] == 0x01u && repLen >= 49u && s.info.brand == HID_BRAND_SONY) {
             s.info.family = HID_FAMILY_PS3;
             s.info.model = HID_MODEL_PS3_DS3;
@@ -1249,9 +1173,6 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
     HidPadState st;
     memset(&st, 0, sizeof(st));
     bool decoded = false;
-    // iPega/Android Report 0x07: el descriptor SDP suele venir mal y mezcla
-    // LT/RT. Se usa SIEMPRE el decodificador conocido (r[8]=LT, r[9]=RT) para
-    // estos mandos, aunque tengan descriptor.
     const bool androidReport07 =
         (repLen >= 10u && rep[0] == 0x07u &&
          (s.info.brand == HID_BRAND_IPEGA ||
@@ -1260,9 +1181,6 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
     if (androidReport07) {
         decoded = DecodeGenericBtFallback(rep, repLen, st);
     }
-    // Xiaomi Mi Gamepad: reporte Bluetooth 0x04 de 21 bytes. Se intenta antes
-    // del descriptor generico para Android/GameSir/Xiaomi, porque el layout
-    // propietario no coincide con el descriptor estandar.
     if (!decoded && repLen >= 21u && rep[0] == 0x04u &&
         (s.info.model == HID_MODEL_ANDROID || s.info.protocol == HID_PROTO_ANDROID ||
          s.info.brand == HID_BRAND_GAMESIR || s.info.vid == 0x2717u ||
@@ -1298,7 +1216,7 @@ static void HandleHidIntrData(int idx, BtHidSlot& s, const u8* payload, u16 len)
     }
 }
 
-} // namespace
+}
 
 void BtHid_Reset() {
     for (int i = 0; i < BT_HID_MAX_SLOTS; ++i) {
@@ -1561,7 +1479,6 @@ void BtHid_OnL2capSignaling(u16 aclHandle, const u8* sigData, u16 sigLen) {
                 }
             } else if (result != 0x0001u) {
                 if (scid == BT_HID_SCID_SDP(idx)) {
-                    // SDP rechazado -> fail-open directo a HID_CTRL + HID_INTR
                     StartHidChannels(idx, s);
                 } else if (scid == BT_HID_SCID_CTRL(idx) || scid == BT_HID_SCID_INTR(idx)) {
                     if ((result == 0x0003u || result == 0x0005u) && s.securityRetries < 3u) {
@@ -1698,7 +1615,6 @@ void BtHid_OnL2capData(u16 aclHandle, u16 localCid, const u8* payload, u16 len) 
     if (which == 1) {
         HandleSdpResponse(idx, s, payload, len);
     } else if (which == 2) {
-        // HID_CTRL: responder Handshake Successful si el mando envia comando.
         const u8 msgType = static_cast<u8>((payload[0] >> 4) & 0x0Fu);
         if (msgType == 0x01u || msgType == 0x04u || msgType == 0x05u ||
             msgType == 0x06u || msgType == 0x07u) {
@@ -1747,8 +1663,6 @@ void BtHid_OnRemoteName(const u8 bdAddr[6], const char* name) {
         if (InterlockedCompareExchange(&s.ready, 0, 0) != 0) {
             PushPairedDevice(s);
             if (s.info.family == HID_FAMILY_WII_REMOTE) {
-                // El nombre llega despues de abrir HID; reenviar LED/modo 0x35
-                // para habilitar Nunchuk y reporte continuo.
                 s.handshakeSent = false;
                 SendFamilyHandshake(s);
             } else if (InterlockedCompareExchange(&s.reports, 0, 0) == 0) {
@@ -1803,10 +1717,6 @@ void BtHid_Tick(u32 elapsedMs) {
         if (InterlockedCompareExchange(&s.active, 0, 0) == 0) continue;
         if (s.stage == BTHID_STAGE_READY) {
             s.readyElapsedMs += elapsedMs;
-            // Switch Pro: si aun no llega algun informe 0x30 (modo completo),
-            // reintentar el subcomando 0x03 0x30 aunque ya esten llegando los
-            // 0x3F simples. Antes solo se reintentaba si reports==0, y como el
-            // mando manda 0x3F desde el primer instante, nunca se reintentaba.
             if (s.info.family == HID_FAMILY_SWITCH_PRO && s.intrDcid != 0u && !s.switchFull) {
                 if (s.switchRetryMs == 0u || (now - s.switchRetryMs) >= 1000u) {
                     s.switchRetryMs = now ? now : 1u;
@@ -1845,7 +1755,6 @@ void BtHid_Tick(u32 elapsedMs) {
                 }
             }
 
-            // Audio DS4 por Bluetooth: enviar la trama SBC cada ~4 ms.
             if (InterlockedCompareExchange(&g_btDs4AudioEnabled, 0, 0) != 0 &&
                 (now - g_lastDs4AudioMs) >= 4u) {
                 g_lastDs4AudioMs = now;
@@ -1885,9 +1794,6 @@ void BtHid_Tick(u32 elapsedMs) {
                 StartHidChannels(i, s);
             }
         } else if (s.stage == BTHID_STAGE_CTRL_OPENING || s.stage == BTHID_STAGE_INTR_OPENING) {
-            // Reintentar las peticiones L2CAP HID si el mando no respondio en
-            // 4 s. Sin esto, una peticion perdida (iPega, clones DS4) dejaba el
-            // canal sin abrir y se perdia la conexion a los 15 s.
             if (s.stageElapsedMs >= 4000u && s.chRetry < 2u) {
                 if (s.ctrlDcid == 0u && g_tr.sendL2capConnReq) {
                     ++s.chRetry;
@@ -1904,8 +1810,6 @@ void BtHid_Tick(u32 elapsedMs) {
                             i, static_cast<unsigned>(s.chRetry));
                 }
             }
-            // Algunos mandos (Switch Pro/DS4 clones/iPega) tardan >8 s tras el
-            // SSP en abrir los canales HID. 15 s evita el falso timeout.
             if (s.stageElapsedMs >= 15000u) {
                 LogError("[BT-HID] slot %d timeout abriendo canales HID.", i);
                 if (g_tr.disconnectAcl && s.aclHandle != 0u) {
