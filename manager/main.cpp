@@ -20,7 +20,8 @@ unsigned long Call(AnyLinkOrdinal ordinal, const void* argument = NULL) {
     typedef unsigned long (__stdcall *Fn)(const void*);
     HANDLE module = NULL;
     Fn fn = NULL;
-    if (XexGetModuleHandle(ANYLINK_PLUGIN_NAME, &module) != 0 ||
+    if ((XexGetModuleHandle("plugin.xex", &module) != 0 &&
+         XexGetModuleHandle("AnyLink360.xex", &module) != 0) ||
         XexGetProcedureAddress(module, ordinal, &fn) != 0 || !fn) return 0;
     return fn(argument);
 }

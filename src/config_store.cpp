@@ -141,14 +141,33 @@ bool PrepareAppsDir(const Drive& drive, char* outDir, int outDirSize) {
     return IsDirectory(outDir);
 }
 
-const Drive* PluginDrive(void* pluginModule) {
+// Finds the drive and the folder ("" = drive root) in a path such as
+// \Device\Harddisk0\Partition1\Folder\plugin.xex.
+const Drive* SplitPluginPath(const wchar_t* path, char* folder, size_t folderSize) {
+    folder[0] = '\0';
+    for (int i = 0; i < kDriveCount; ++i) {
+        const wchar_t* start = wcsstr(path, kDrives[i].pathMark);
+        if (!start) continue;
+        start = wcschr(start, L'\\');
+        if (start && _wcsnicmp(start, L"\\Partition1\\", 12) == 0) start += 11;
+        const wchar_t* end = wcsrchr(path, L'\\');
+        if (start && end > start && static_cast<size_t>(end - start) <= folderSize) {
+            size_t n = 0;
+            for (++start; start < end; ++start) folder[n++] = static_cast<char>(*start);
+            folder[n] = '\0';
+        }
+        return &kDrives[i];
+    }
+    return NULL;
+}
+
+const Drive* PluginDrive(void* pluginModule, char* folder, size_t folderSize) {
+    folder[0] = '\0';
     __try {
         if (!pluginModule || !MmIsAddressValid(pluginModule)) return NULL;
         const wchar_t* path = static_cast<LoadedModule*>(pluginModule)->path.Buffer;
         if (!path || !MmIsAddressValid(const_cast<wchar_t*>(path))) return NULL;
-        for (int i = 0; i < kDriveCount; ++i) {
-            if (wcsstr(path, kDrives[i].pathMark)) return &kDrives[i];
-        }
+        return SplitPluginPath(path, folder, folderSize);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     return NULL;
@@ -186,7 +205,12 @@ void ParseLine(char* line, AnyLinkConfig& cfg) {
 } // namespace
 
 bool ResolveAppsDir(void* pluginModule, char* outDir, int outDirSize) {
-    const Drive* own = PluginDrive(pluginModule);
+    char folder[128];
+    const Drive* own = PluginDrive(pluginModule, folder, sizeof(folder));
+    if (own && folder[0] && MountDrive(*own)) {
+        _snprintf(outDir, outDirSize, "%s\\%s", own->name, folder);
+        if (IsDirectory(outDir)) return true;
+    }
     if (own && PrepareAppsDir(*own, outDir, outDirSize)) return true;
     for (int i = 0; i < kDriveCount; ++i) {
         if (PrepareAppsDir(kDrives[i], outDir, outDirSize)) return true;

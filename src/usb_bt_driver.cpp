@@ -4494,7 +4494,7 @@ static bool RunHciInitializationSequenceInner() {
                 SetAdapterDiagStatus("FIRMWARE", reason);
                 g_drv.adapterChangedForUi = 1;
                 if (firmware == BT_FW_MISSING) {
-                    ShowConsoleNotification(L"AnyLink 360: missing firmware in Apps\\AnyLink 360\\firmware");
+                    ShowConsoleNotification(L"AnyLink 360: the firmware folder is missing");
                 }
                 LogError("[BT-FW] %s.", reason);
                 return false;

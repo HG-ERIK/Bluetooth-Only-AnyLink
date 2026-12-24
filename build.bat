@@ -13,7 +13,7 @@ if not exist %OBJ% mkdir %OBJ%
 del /q %OBJ%\*.obj 2>nul
 
 cl /c /nologo /MP4 /W3 /O2 /GF /EHsc /MT /GS /Gy /fp:fast /fp:except- /GR- /D NDEBUG /D _XBOX /D ANYLINK_INCLUDE_USBDSEC=%SEC% /FI"%XEDK%\include\xbox\xbox_intellisense_platform.h" /Fo%OBJ%\ src\*.cpp || goto fail
-link /nologo /DLL /XEX:NO /ALIGN:128,4096 /DEF:AnyLink360.def /ENTRY:_DllMainCRTStartup /OUT:%OBJ%\AnyLink360.dll /MAP:%OBJ%\AnyLink360.map /OPT:REF /OPT:ICF /ignore:4089 xapilib.lib xboxkrnl.lib %OBJ%\*.obj || goto fail
+link /nologo /DLL /PDBALTPATH:AnyLink360.pdb /BASE:0x91D00000 /XEX:NO /ALIGN:128,4096 /DEF:AnyLink360.def /ENTRY:_DllMainCRTStartup /OUT:%OBJ%\AnyLink360.dll /MAP:%OBJ%\AnyLink360.map /OPT:REF /OPT:ICF /ignore:4089 xapilib.lib xboxkrnl.lib %OBJ%\*.obj || goto fail
 imagexex /nologo /config:AnyLink360.xml /out:build\AnyLink360-%1.xex %OBJ%\AnyLink360.dll || goto fail
 tools\xextool.exe -m r -e d -c u -r a build\AnyLink360-%1.xex >nul || goto fail
 echo BUILD_OK build\AnyLink360-%1.xex

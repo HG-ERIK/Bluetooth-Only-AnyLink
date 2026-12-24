@@ -45,8 +45,8 @@ u8   ClassifyBtDeviceKind(u32 classOfDevice);
 u8   SavedDeviceKind(const SavedBtDevice& device);
 bool ParseBtMacString(const char* macStr, u8 outBdAddr[6]);
 
-// Finds <drive>:\Apps\AnyLink 360, starting with the drive the plugin was
-// loaded from, and creates it when missing. Never touches the NAND.
+// Returns the folder the plugin was loaded from. For a plugin in the root of a
+// drive it is <drive>:\Apps\AnyLink 360, created when missing.
 bool ResolveAppsDir(void* pluginModule, char* outDir, int outDirSize);
 
 // boot.lock exists only while starting; finding one means the last boot hung.
