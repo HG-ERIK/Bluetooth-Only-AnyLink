@@ -22,7 +22,6 @@ public:
 
     bool Initialize();
 
-
 private:
     DetectedBtDevice m_current;
 };

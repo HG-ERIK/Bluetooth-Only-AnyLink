@@ -23,7 +23,6 @@ typedef LONG NTSTATUS;
 #define STATUS_DEVICE_NOT_CONNECTED ((NTSTATUS)0xC000009DL)
 #endif
 
-
 extern "C" {
     BOOLEAN __stdcall MmIsAddressValid(PVOID VirtualAddress);
 }

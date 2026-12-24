@@ -100,7 +100,6 @@ static const u8  HCI_EVT_COMMAND_STATUS            = 0x0Fu;
 static const u8  HCI_EVT_INQUIRY_RESULT_RSSI       = 0x22u;
 static const u8  HCI_EVT_EXT_INQUIRY_RESULT        = 0x2Fu;
 
-
 extern "C" {
     VOID __cdecl XapiThreadStartup(VOID (__cdecl *StartRoutine)(VOID*), VOID* StartContext);
     DWORD __stdcall ExCreateThread(PHANDLE pHandle, DWORD dwStackSize, LPDWORD lpThreadId, PVOID apiThreadStartup,
@@ -289,7 +288,6 @@ struct DriverGlobalState {
     volatile LONG        coldBootProbeActive;
     u8                   learnedCtrl;
     u8                   learnedPort;
-    volatile LONG        learnedPortValid;
     volatile LONG        xinObsSig;
     volatile LONG        aicSemiObsSig;
     volatile LONG        aicSemiObsPending;
@@ -3381,9 +3379,6 @@ static bool ProbeAndAttachColdBootDongleInner() {
         g_drv.coldDirectAttachCount = 0;
         g_drv.coldLastResetMs = 0u;
     }
-    if (foundDepth == 0) {
-    }
-
     const u16 initDelayMs = ResolveInitDelayMs(nodeVid, nodePid);
 
     const bool directOnly =
@@ -3895,8 +3890,6 @@ static void AppendAudioToStage(int targetSampleRate, int wantShorts = 2048) {
                 g_drv.pcmStage + g_drv.pcmStageShorts, outFramesLeft, stepQ16, g_drv.resamplePhase, g_drv.resamplePrevL,
                 g_drv.resamplePrevR);
         g_drv.pcmStageShorts += produced * 2;
-        if (targetSampleRate == 48000 && stepQ16 > AUDIO_DRIFT_Q16_ONE && inFrames > produced) {
-        }
         if (inFrames < inFramesWant) {
             break;
         }

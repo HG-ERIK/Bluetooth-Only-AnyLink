@@ -9,10 +9,6 @@
 typedef LONG NTSTATUS;
 #define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
 
-
-
-
-
 extern "C" {
     NTSTATUS __stdcall XexGetModuleHandle(LPCSTR moduleName, PHANDLE hand);
     NTSTATUS __stdcall XexGetProcedureAddress(HANDLE hand, DWORD dwOrdinal, PVOID Address);

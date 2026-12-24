@@ -11,7 +11,6 @@ struct BtUsbdCallbackPolicy {
         return false;
     }
 
-
     static uint32_t NextAttachGen(uint32_t current) {
         uint32_t n = current + 1u;
         if (n == 0u) n = 1u;
@@ -53,6 +52,4 @@ struct BtUsbdNodeIdentity {
         s.attached = false;
         return s;
     }
-
-
 };

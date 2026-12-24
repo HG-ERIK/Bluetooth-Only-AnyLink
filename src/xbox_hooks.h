@@ -5,7 +5,6 @@
 
 #include "bt_chipset_db.h"
 
-
 struct TrampolineHookRecord {
     u32* targetAddress;
     u32* execStubAddress;
