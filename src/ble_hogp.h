@@ -20,6 +20,7 @@ bool BleHogp_GetDisplayName(char outName[64]);
 u32  BleHogp_GetReportCount();
 bool BleHogp_OnHciEvent(const u8* evt, u16 len);
 void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len);
+bool BleHogp_TakeReport(const u8* acl, u16 len);
 void BleHogp_Tick(u32 elapsedMs);
 
 bool BleHogp_GetPadState(HidPadState& out);

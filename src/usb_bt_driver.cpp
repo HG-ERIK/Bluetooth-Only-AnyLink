@@ -758,6 +758,7 @@ static bool PushAclFromDpc(const u8* data, u16 len) {
         InterlockedIncrement(&g_drv.aclDropped);
         return false;
     }
+    if (BleHogp_TakeReport(data, len)) return true;
     LONG prod = g_drv.aclProd;
     LONG cons = g_drv.aclCons;
     __lwsync();

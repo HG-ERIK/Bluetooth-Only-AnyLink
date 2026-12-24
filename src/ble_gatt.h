@@ -58,6 +58,7 @@ public:
 
     bool IsReady() const { return m_ready; }
     u16  ReportMapHandle() const { return m_reportMapValue; }
+    u16  ReportHandle() const { return m_reportValue; }
     u16  OutputHandle() const { return m_outputValue; }
     bool OutputWriteNoRsp() const { return m_outputWriteNoRsp; }
 

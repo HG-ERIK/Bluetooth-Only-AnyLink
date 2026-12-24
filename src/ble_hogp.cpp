@@ -769,6 +769,22 @@ bool BleHogp_OnHciEvent(const u8* evt, u16 len) {
     return false;
 }
 
+// Runs in the USB interrupt. The worker only gets processor time once per video frame,
+// so a button press that waits for it is up to 16 ms late. Must not lock, log or wait.
+bool BleHogp_TakeReport(const u8* acl, u16 len) {
+    if (len < 12u || !g_gatt.IsReady() || g_steamBle) return false;
+    const u16 handleFlags = static_cast<u16>(acl[0] | (acl[1] << 8));
+    const u16 aclLen = static_cast<u16>(acl[2] | (acl[3] << 8));
+    const u16 pduLen = static_cast<u16>(acl[4] | (acl[5] << 8));
+    const u16 cid = static_cast<u16>(acl[6] | (acl[7] << 8));
+    const u16 value = static_cast<u16>(acl[9] | (acl[10] << 8));
+    if (g_handle == 0u || (handleFlags & 0x0FFFu) != g_handle || ((handleFlags >> 12) & 3u) == 1u ||
+        aclLen != len - 4u || pduLen != aclLen - 4u || cid != L2CAP_CID_ATT ||
+        acl[8] != BLE_ATT_NOTIFY || value != g_gatt.ReportHandle()) return false;
+    GattReportCb(acl + 11, static_cast<u16>(len - 11u));
+    return true;
+}
+
 void BleHogp_OnAclPacket(u16 handle, u8 pbFlag, const u8* payload, u16 len) {
     if (handle != g_handle || !payload || len == 0u) return;
 
