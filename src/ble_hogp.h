@@ -1,6 +1,6 @@
 #pragma once
 
-#include "bt_chipset_db.h"
+#include "bt_chipset.h"
 #include "hid_parse.h"
 
 typedef bool (*BleHogpSendHciCmdFn)(u16 opcode, const u8* params, u8 paramLen);

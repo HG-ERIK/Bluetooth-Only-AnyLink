@@ -3,35 +3,8 @@
 #include <string.h>
 
 namespace {
-struct HciAllowEntry {
-    u16 vid;
-    u16 pid;
-    u32 quirks;
-    const char* name;
-};
-
-const HciAllowEntry kAllow[] = {
-    { 0x0BDA, 0x8771, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, "Realtek RTL8761B/BU (0BDA:8771)" },
-    { 0x2B89, 0x6275, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, "UGREEN Bluetooth 5.0 RTL8761BU (2B89:6275)" },
-    { 0x0BDA, 0xB00C, BT_QUIRK_NEEDS_FIRMWARE_UPLOAD | BT_QUIRK_NO_SUSPEND, "Realtek RTL8761BU (0BDA:B00C)" },
-    { 0x0A12, 0x0001, BT_QUIRK_CSR_FAKE_CLONE | BT_QUIRK_FIXUP_BUFFER_SIZE |
-                      BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, "CSR8510 / clone 4.0 (0A12:0001)" },
-    { 0x33FA, 0x0001, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, "Barrot BR8041/BR8651 (33FA:0001)" },
-    { 0x33FA, 0x0010, BT_QUIRK_FIXUP_BUFFER_SIZE | BT_QUIRK_NO_SUSPEND, "Barrot BR8554 (33FA:0010)" },
-    { 0x10D7, 0xB012, BT_QUIRK_ACTIONS_ATS2851 | BT_QUIRK_FIXUP_BUFFER_SIZE |
-                      BT_QUIRK_NO_SUSPEND | BT_QUIRK_SLOW_CMD, "Actions ATS2851 (10D7:B012)" },
-};
-
 static u16 Le16(const u8* p) {
     return static_cast<u16>(static_cast<u16>(p[0]) | (static_cast<u16>(p[1]) << 8));
-}
-
-static const HciAllowEntry* FindAllowEntry(u16 vid, u16 pid) {
-    const unsigned int n = sizeof(kAllow) / sizeof(kAllow[0]);
-    for (unsigned int i = 0; i < n; ++i) {
-        if (kAllow[i].vid == vid && kAllow[i].pid == pid) return &kAllow[i];
-    }
-    return NULL;
 }
 
 static void ConsiderInterface(const HciUsbIfInfo& cur, u16 vid, u16 pid,
@@ -69,16 +42,7 @@ static void ConsiderInterface(const HciUsbIfInfo& cur, u16 vid, u16 pid,
 }
 
 bool HciUsb_IsAllowlistedAdapter(u16 vid, u16 pid) {
-    if (vid == 0x045Eu) return false;
-    if (FindAllowEntry(vid, pid) != NULL) return true;
-    return IsKnownBtAdapter(vid, pid);
-}
-
-u32 HciUsb_AllowlistQuirks(u16 vid, u16 pid) {
-    u32 q = 0u;
-    const HciAllowEntry* e = FindAllowEntry(vid, pid);
-    if (e) q |= e->quirks;
-    return q;
+    return BtChipset_KnownName(vid, pid) != NULL;
 }
 
 bool HciUsb_IsExcludedInterface(u16 vid, u16 pid, u8 devClass, u8 devSub, u8 devProto, u8 ifClass, u8 ifSub, u8 ifProto,
@@ -188,40 +152,16 @@ bool HciUsb_ParseConfigDescriptor(const u8* cfg, u16 len, u16 vid, u16 pid, u8 w
     return false;
 }
 
-u32 HciUsb_CommandTimeoutMs(u16 opcode, u32 quirks, u32 overrideMs) {
+u32 HciUsb_CommandTimeoutMs(u16 opcode, u32 quirks) {
     u32 t = 800u;
     switch (opcode) {
-        case 0x0C03u:
-            t = 2000u;
-            break;
-        case 0x1001u:
-        case 0x1009u:
-        case 0x1005u:
-            t = 1200u;
-            break;
-        case 0x0405u:
-        case 0x0406u:
-        case 0x0409u:
-            t = 1800u;
-            break;
-        case 0x0401u:
-            t = 2500u;
-            break;
-        default:
-            break;
+        case 0xFC20u: return 3000u;
+        case 0x0C03u: t = 2000u; break;
+        case 0x1001u: case 0x1005u: case 0x1009u: t = 1200u; break;
+        case 0x0405u: case 0x0406u: case 0x0409u: t = 1800u; break;
+        case 0x0401u: t = 2500u; break;
     }
-    if ((quirks & BT_QUIRK_SLOW_CMD) != 0) {
-        t += 600u;
-        if (t > 4500u) t = 4500u;
-    }
-    if (opcode == 0xFC20u) {
-        if (overrideMs > 3000u && overrideMs < 10000u) t = overrideMs;
-        else t = 3000u;
-    } else if (overrideMs >= 100u) {
-        if (overrideMs > 10000u) overrideMs = 10000u;
-        t = overrideMs;
-    }
-    return t;
+    return (quirks & BT_QUIRK_SLOW) ? t + 600u : t;
 }
 
 static bool HciCore_AllZero(const u8* p, u16 n) {

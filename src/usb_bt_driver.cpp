@@ -14,7 +14,6 @@
 #include "xbox_hooks.h"
 #include "usb_hci_core.h"
 #include "bt_chipset.h"
-#include "firmware_store.h"
 #include "bt_scan_policy.h"
 #include "bt_node_verify.h"
 #include "bt_boot_guard.h"
@@ -397,7 +396,6 @@ struct DriverGlobalState {
     u8           matchedIfClass;
     u8           matchedIfSubClass;
     u8           matchedIfProtocol;
-    u32           hciCmdTimeoutOverrideMs;
 
     CRITICAL_SECTION   lock;
     bool               lockInit;
@@ -630,33 +628,11 @@ static bool BtTryConsumeRecoverCycle(uint32_t& outCycle) {
 static volatile LONG g_audioLowLatency = 0;
 static bool          g_preInitBleEnabled = false;
 static u8            g_preInitAudioQuality = 1u;
-static u32           g_preInitHciCmdTimeoutMs = 0u;
 
 static void FormatBtMac(const u8 bdAddr[6], char outMac[18]) {
     _snprintf(outMac, 18, "%02X:%02X:%02X:%02X:%02X:%02X", bdAddr[5], bdAddr[4], bdAddr[3], bdAddr[2], bdAddr[1],
               bdAddr[0]);
     outMac[17] = '\0';
-}
-
-static const char* HciVersionToString(u8 hciVer) {
-    switch (hciVer) {
-        case 0x00: return "1.0b";
-        case 0x01: return "1.1";
-        case 0x02: return "1.2";
-        case 0x03: return "2.0+EDR";
-        case 0x04: return "2.1+EDR";
-        case 0x05: return "3.0+HS";
-        case 0x06: return "4.0";
-        case 0x07: return "4.1";
-        case 0x08: return "4.2";
-        case 0x09: return "5.0";
-        case 0x0A: return "5.1";
-        case 0x0B: return "5.2";
-        case 0x0C: return "5.3";
-        case 0x0D: return "5.4";
-        case 0x0E: return "6.0";
-        default:   return "Desconocida";
-    }
 }
 
 static bool IsAudioClassOfDevice(u32 cod) {
@@ -1966,8 +1942,7 @@ static LONG OnControlCompleteCb(void* trb, LONG status) {
                 g_drv.matchedIfSubClass = info.interfaceSubClass;
                 g_drv.matchedIfProtocol = info.interfaceProtocol;
 
-                const u32 quirks = g_drv.adapterInfo.profile.quirks;
-                if (info.alternateSetting != 0u && (quirks & BT_QUIRK_NO_SET_INTERFACE) == 0u) {
+                if (info.alternateSetting != 0u) {
                     g_drv.ctrlTrb.packet.bmRequestType = 0x01u;
                     g_drv.ctrlTrb.packet.bRequest      = 0x0Bu;
                     g_drv.ctrlTrb.packet.wValue        = BT_LE16(static_cast<u16>(info.alternateSetting));
@@ -2456,38 +2431,20 @@ static bool AttachUsbDeviceInternal(void* device, bool fromUsbdAddDevice, bool* 
         g_drv.adapterInfo.hciReady         = false;
         g_drv.adapterInfo.vendorId         = vid;
         g_drv.adapterInfo.productId        = pid;
-        g_drv.adapterInfo.profile          = ResolveBtAdapterProfile(vid, pid);
-        g_drv.adapterInfo.profile.quirks  |= HciUsb_AllowlistQuirks(vid, pid);
         g_drv.adapterInfo.devClass         = devClass;
         g_drv.adapterInfo.devSubClass      = dd->bDeviceSubClass;
         g_drv.adapterInfo.devProtocol      = dd->bDeviceProtocol;
         g_drv.adapterInfo.matchedInterface = ifNum;
         g_drv.adapterInfo.matchedAltSetting = matchAlt;
         g_drv.adapterInfo.matchedBy        = matchBy ? matchBy : static_cast<u8>(BT_DETECT_CLASS);
-        g_drv.adapterInfo.quirks           = g_drv.adapterInfo.profile.quirks;
+        g_drv.adapterInfo.quirks           = BtChipset_Quirks(vid, pid, 0u);
         g_drv.adapterInfo.firmwareState    = BT_FW_NOT_ATTEMPTED;
-        g_drv.adapterInfo.hciVersion       = 0u;
-        g_drv.adapterInfo.hciRevision      = 0u;
-        g_drv.adapterInfo.lmpVersion       = 0u;
-        g_drv.adapterInfo.manufacturerId   = 0u;
-        g_drv.adapterInfo.lmpSubversion    = 0u;
-        g_drv.adapterInfo.preHciVersion    = 0u;
-        g_drv.adapterInfo.preHciRevision   = 0u;
-        g_drv.adapterInfo.preLmpSubversion = 0u;
-        g_drv.adapterInfo.postHciVersion   = 0u;
-        g_drv.adapterInfo.postLmpVersion   = 0u;
-        g_drv.adapterInfo.postHciRevision  = 0u;
-        g_drv.adapterInfo.postManufacturerId = 0u;
-        g_drv.adapterInfo.postLmpSubversion = 0u;
-        g_drv.adapterInfo.chipsetFamily[0] = '\0';
-        g_drv.adapterInfo.firmwareFile[0]  = '\0';
-        g_drv.adapterInfo.firmwareConfigFile[0] = '\0';
+        memset(&g_drv.adapterInfo.version, 0, sizeof(g_drv.adapterInfo.version));
         _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "INIT: USB attached");
         g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1] = '\0';
         _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1, "Waiting HCI initialization");
         g_drv.adapterInfo.reasonText[sizeof(g_drv.adapterInfo.reasonText) - 1] = '\0';
         _snprintf(g_drv.adapterInfo.macStr, sizeof(g_drv.adapterInfo.macStr), "00:00:00:00:00:00");
-        _snprintf(g_drv.adapterInfo.hciVersionStr, sizeof(g_drv.adapterInfo.hciVersionStr), "Iniciando");
 
         g_drv.adapterInfo.intrInAddr     = intrEp->bEndpointAddress;
         g_drv.adapterInfo.intrInMaxPkt   = intrMaxPkt;
@@ -3091,13 +3048,7 @@ static bool SendHciCommandAndWaitComplete(u16 opcode, const u8* params, u8 param
 static void ResetAclTxQueues();
 
 static u16 ResolveInitDelayMs(u16 vid, u16 pid) {
-    const BtAdapterProfile prof = ResolveBtAdapterProfile(vid, pid);
-    if ((prof.quirks & BT_QUIRK_CSR_FAKE_CLONE) != 0u || (vid == 0x0A12u && pid == 0x0001u)) return 900u;
-    if ((prof.quirks & BT_QUIRK_NEEDS_FIRMWARE_UPLOAD) != 0u || vid == 0x0BDAu || vid == 0x0A5Cu || vid == 0x2357u ||
-        vid == 0x0B05u || vid == 0x2550u || vid == 0x2C4Eu || vid == 0x37ADu || vid == 0x2B89u || vid == 0x8087u ||
-        vid == 0x0E8Du || vid == 0x10D7u || vid == 0x33FAu || vid == 0x13D3u || vid == 0x043Eu || vid == 0x04CAu ||
-        vid == 0x0489u || vid == 0x35F5u) return 650u;
-    return 450u;
+    return (BtChipset_Quirks(vid, pid, 0u) & BT_QUIRK_CSR_CLONE) ? 900u : 650u;
 }
 
 static void ColdState_ResetOnHotplug() {
@@ -4143,47 +4094,9 @@ static bool SubmitAclPacketBulkOutInner(const u8* data, u16 len, bool asyncMode)
     }
 }
 
-static bool SubmitHciCommandBulkOut(u16 opcode, const u8* params, u8 paramLen, DWORD timeoutMs) {
-    (void)timeoutMs;
-    if (!g_drv.device || g_drv.bulkOutHandle == 0 || paramLen > 255u) {
-        return false;
-    }
-    if (paramLen > 0u && !params) return false;
-    g_drv.cmdBulkBuf[0] = static_cast<u8>(opcode & 0xFFu);
-    g_drv.cmdBulkBuf[1] = static_cast<u8>((opcode >> 8) & 0xFFu);
-    g_drv.cmdBulkBuf[2] = paramLen;
-    if (paramLen > 0u) {
-        memcpy(&g_drv.cmdBulkBuf[3], params, paramLen);
-    }
-    const u16 totalLen = static_cast<u16>(3u + paramLen);
-    return SubmitAclPacketBulkOutInner(g_drv.cmdBulkBuf, totalLen, false);
-}
-
 static bool SubmitHciCommandByPolicy(u16 opcode, const u8* params, u8 paramLen, DWORD timeoutMs) {
-    u32 quirks = 0u;
-    if (g_drv.lockInit) {
-        EnterCriticalSection(&g_drv.lock);
-        quirks = g_drv.adapterInfo.profile.quirks;
-        LeaveCriticalSection(&g_drv.lock);
-    } else {
-        quirks = g_drv.adapterInfo.profile.quirks;
-    }
-    const u32 overrideMs = g_drv.hciCmdTimeoutOverrideMs;
-    u32 calcMs = HciUsb_CommandTimeoutMs(opcode, quirks, overrideMs);
-    if (overrideMs < 100u && calcMs < timeoutMs) calcMs = timeoutMs;
-    if (calcMs > 10000u) calcMs = 10000u;
-    timeoutMs = calcMs;
-
-    const bool preferVendor = (quirks & BT_QUIRK_HCI_CMD_VENDOR_REQ) != 0u;
-    const bool allowBulk = (quirks & BT_QUIRK_HCI_CMD_BULK_OUT) != 0u;
-
-    if (preferVendor) {
-        if (SubmitHciCommandEp0Ex(opcode, params, paramLen, timeoutMs, 0x40u)) return true;
-    }
-    if (allowBulk) {
-        if (SubmitHciCommandBulkOut(opcode, params, paramLen, timeoutMs)) return true;
-    }
-    return SubmitHciCommandEp0Ex(opcode, params, paramLen, timeoutMs, 0x20u);
+    const u32 usual = HciUsb_CommandTimeoutMs(opcode, g_drv.adapterInfo.quirks);
+    return SubmitHciCommandEp0Ex(opcode, params, paramLen, usual > timeoutMs ? usual : timeoutMs, 0x20u);
 }
 
 static void PumpAclTx() {
@@ -4313,72 +4226,11 @@ static bool SendHciCommandAndWaitStatus(u16 opcode, const u8* params, u8 paramLe
     return false;
 }
 
-static bool ChipsetBridgeSendWait(void* /*user*/, u16 opcode, const u8* params, u8 paramLen,
-                                  u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs) {
-    u8 evt[kHciEvtMaxBytes];
-    u16 len = 0;
-    const bool ok = SendHciCommandAndWaitComplete(opcode, params, paramLen, evt, len, timeoutMs ? timeoutMs : 1000u);
-    if (outEvt && outCap > 0u) {
-        const u16 copy = (len < outCap) ? len : outCap;
-        memcpy(outEvt, evt, copy);
-        if (outLen) *outLen = copy;
-    } else if (outLen) {
-        *outLen = 0u;
-    }
-    return ok;
-}
-
-static bool ChipsetBridgeSendBulkOut(void* /*user*/, u16 opcode, const u8* params, u8 paramLen) {
-    return SubmitHciCommandBulkOut(opcode, params, paramLen, 1200u);
-}
-
-static bool ChipsetBridgeSendWaitVendor(void* /*user*/, u16 opcode, const u8* params, u8 paramLen,
-                                        u8 expectedEvt, u8 expectedSubOp,
-                                        u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs) {
-    if (!SubmitHciCommandByPolicy(opcode, params, paramLen, 800u)) return false;
-    DWORD elapsed = 0u;
-    while (elapsed < timeoutMs) {
-        if (g_drv.removing != 0 || g_drv.shuttingDown != 0) {
-            return false;
-        }
-        u8 evt[kHciEvtMaxBytes];
-        u16 len = 0;
-        int budget = 64;
-        while (budget-- > 0 && PopHciEvent(evt, len, sizeof(evt))) {
-            const bool matchEvt = (len >= 2u && evt[0] == expectedEvt);
-            const bool matchSub = (expectedSubOp == 0u) ||
-                                  (len >= 4u && evt[3] == expectedSubOp);
-            if (matchEvt && matchSub) {
-                if (outEvt && outCap > 0u) {
-                    const u16 copy = (len < outCap) ? len : outCap;
-                    memcpy(outEvt, evt, copy);
-                    if (outLen) *outLen = copy;
-                } else if (outLen) {
-                    *outLen = len;
-                }
-                return true;
-            }
-            if (!(len >= 5u && evt[0] == HCI_EVT_COMMAND_COMPLETE && BT_READ_LE16(&evt[3]) == opcode)) {
-                g_drv.btStack.OnHciEvent(evt, len);
-            }
-        }
-        Sleep(5);
-        elapsed += 5u;
-    }
-    return false;
-}
-
-static void ChipsetBridgeDelay(void* /*user*/, u32 ms) {
-    if (ms > 0u) Sleep(ms);
-}
-
 static bool RunHciInitializationSequenceInner() {
     g_drv.hciReadyStableSinceMs = 0;
-    const bool isCsrClone = (g_drv.adapterInfo.profile.quirks & BT_QUIRK_CSR_FAKE_CLONE) != 0;
+    const bool isCsrClone = (g_drv.adapterInfo.quirks & BT_QUIRK_CSR_CLONE) != 0;
     const bool isRealtekAdapter =
-        (g_drv.adapterInfo.profile.family == CHIPSET_REALTEK) ||
-        (g_drv.adapterInfo.manufacturerId == 0x005Du) ||
-        (g_drv.adapterInfo.vendorId == 0x0BDAu);
+        (g_drv.adapterInfo.quirks & BT_QUIRK_REALTEK) != 0;
     const uint32_t curRecoverCycles =
         static_cast<uint32_t>(g_btRecoverCycles);
     const uint32_t extraSettleMs = BtRecover_PostAddExtraSettleMs(curRecoverCycles);
@@ -4610,196 +4462,47 @@ static bool RunHciInitializationSequenceInner() {
         return false;
     }
 
-    u8 hciVer = 0u;
-    u16 hciRev = 0u, mfgId = 0u, lmpSub = 0u;
-    bool gotVer = false;
-    if (SendHciCommandAndWaitComplete(HCI_OP_READ_LOCAL_VER, NULL, 0, evt, evtLen, 1200) &&
-        evtLen >= 14 && evt[5] == 0x00u) {
-        hciVer         = evt[6];
-        hciRev         = BT_READ_LE16(&evt[7]);
-        u8 lmpVer      = evt[9];
-        mfgId          = BT_READ_LE16(&evt[10]);
-        lmpSub         = BT_READ_LE16(&evt[12]);
-        gotVer         = true;
-
-        EnterCriticalSection(&g_drv.lock);
-        g_drv.adapterInfo.hciVersion     = hciVer;
-        g_drv.adapterInfo.hciRevision    = hciRev;
-        g_drv.adapterInfo.lmpVersion     = lmpVer;
-        g_drv.adapterInfo.manufacturerId = mfgId;
-        g_drv.adapterInfo.lmpSubversion  = lmpSub;
-        _snprintf(g_drv.adapterInfo.hciVersionStr, sizeof(g_drv.adapterInfo.hciVersionStr),
-                  "%s", HciVersionToString(hciVer));
-        g_drv.adapterInfo.hciVersionStr[sizeof(g_drv.adapterInfo.hciVersionStr) - 1] = '\0';
-        g_drv.adapterInfo.preHciVersion      = hciVer;
-        g_drv.adapterInfo.preHciRevision     = hciRev;
-        g_drv.adapterInfo.preLmpSubversion   = lmpSub;
-        const char* famTxt = "Generic";
-        if (mfgId == 0x005Du || g_drv.adapterInfo.profile.family == CHIPSET_REALTEK) famTxt = "Realtek";
-        else if (g_drv.adapterInfo.profile.family == CHIPSET_BARROT) famTxt = "Barrot";
-        else if (g_drv.adapterInfo.profile.family == CHIPSET_CSR) famTxt = "CSR";
-        _snprintf(g_drv.adapterInfo.chipsetFamily, sizeof(g_drv.adapterInfo.chipsetFamily) - 1, "%s", famTxt);
-        g_drv.adapterInfo.chipsetFamily[sizeof(g_drv.adapterInfo.chipsetFamily) - 1] = '\0';
-        LeaveCriticalSection(&g_drv.lock);
-
-        LogInfo("[BT] HCI Version: %s (0x%02X rev 0x%04X) | Manufacturer: 0x%04X lmpSub=0x%04X",
-                HciVersionToString(hciVer), hciVer, hciRev, mfgId, lmpSub);
-    } else {
+    BtVersion version;
+    memset(&version, 0, sizeof(version));
+    if (!BtChipset_ReadVersion(SendHciCommandAndWaitComplete, version)) {
         LogError("[BT] HCI_Read_Local_Version_Information failed.");
-        SetAdapterDiagStatus("INIT: Read_Local_Version failed", "Controller answered HCI_Reset but not 0x1001");
     }
+    const u32 quirks = BtChipset_Quirks(g_drv.adapterInfo.vendorId, g_drv.adapterInfo.productId, version.manufacturer);
+    LogInfo("[BT] Bluetooth 0x%02X rev 0x%04X, manufacturer 0x%04X, lmpSub 0x%04X, quirks 0x%X", version.hci,
+            version.hciRevision, version.manufacturer, version.lmpSubversion, quirks);
 
-    BtChipsetContext ctx;
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.vendorId       = g_drv.adapterInfo.vendorId;
-    ctx.productId      = g_drv.adapterInfo.productId;
-    ctx.hciVersion     = hciVer;
-    ctx.lmpVersion     = g_drv.adapterInfo.lmpVersion;
-    ctx.hciRevision    = hciRev;
-    ctx.manufacturerId = mfgId;
-    ctx.lmpSubversion  = lmpSub;
-    ctx.quirks         = g_drv.adapterInfo.profile.quirks;
-    ctx.appsDir        = g_drv.appsDir;
-    ctx.sendHciCmdWait = ChipsetBridgeSendWait;
-    ctx.sendHciBulkOut = ChipsetBridgeSendBulkOut;
-    ctx.sendHciCmdWaitVendor = ChipsetBridgeSendWaitVendor;
-    ctx.delayMs        = ChipsetBridgeDelay;
-    ctx.user           = NULL;
-
-    const BtChipsetOps* chipOps = BtChipset_Select(&ctx);
-    if (!chipOps) chipOps = &kBtChipsetGenericQuirks;
-    chipOps->apply_quirks(&ctx);
-
-    EnterCriticalSection(&g_drv.lock);
-    g_drv.adapterInfo.profile.quirks = ctx.quirks;
-    g_drv.adapterInfo.quirks = ctx.quirks;
-    if (ctx.familyName[0]) {
-        _snprintf(g_drv.adapterInfo.chipsetFamily, sizeof(g_drv.adapterInfo.chipsetFamily) - 1u, "%s", ctx.familyName);
-        g_drv.adapterInfo.chipsetFamily[sizeof(g_drv.adapterInfo.chipsetFamily) - 1u] = '\0';
-    }
-    LeaveCriticalSection(&g_drv.lock);
-
-    LogInfo("[BT] Chipset %s (%s) VID=%04X:%04X mfg=0x%04X lmpSub=0x%04X quirks=0x%08X", chipOps->name, ctx.familyName,
-            ctx.vendorId, ctx.productId, ctx.manufacturerId, ctx.lmpSubversion, ctx.quirks);
-
-    bool postFwReuse =
-        (g_drv.adapterInfo.firmwareState == BT_FW_LOADED) &&
-        (g_drv.adapterInfo.postLmpSubversion != 0u || g_drv.adapterInfo.postHciRevision != 0u) &&
-        g_drv.adapterInfo.postLmpSubversion == lmpSub &&
-        g_drv.adapterInfo.postHciRevision == hciRev &&
-        g_drv.adapterInfo.postManufacturerId == mfgId;
-    bool knownPostFwAlreadyActive = false;
-    if (!postFwReuse && chipOps == &kBtChipsetRealtek && mfgId == 0x005Du && lmpSub == 0xD922u && hciRev == 0xDFC6u) {
-        knownPostFwAlreadyActive = true;
-        postFwReuse = true;
-    }
-    bool fwOk = true;
-    if (postFwReuse) {
-        ctx.firmwareState = BTC_FW_LOADED;
-        ctx.postHciVersion = hciVer;
-        ctx.postLmpVersion = g_drv.adapterInfo.lmpVersion;
-        ctx.postHciRevision = hciRev;
-        ctx.postManufacturerId = mfgId;
-        ctx.postLmpSubversion = lmpSub;
-        if (knownPostFwAlreadyActive) {
-            _snprintf(ctx.firmwareFile, sizeof(ctx.firmwareFile) - 1u, "%s", "rtl8761bu_fw.bin");
+    BtFirmwareState firmware = BT_FW_NOT_NEEDED;
+    if (quirks & BT_QUIRK_REALTEK) {
+        const BtVersion& loaded = g_drv.adapterInfo.version;
+        if (BtChipset_HasFirmware(version) || (g_drv.adapterInfo.firmwareState == BT_FW_LOADED &&
+                                               memcmp(&loaded, &version, sizeof(version)) == 0)) {
+            firmware = BT_FW_LOADED;
+            LogInfo("[BT-FW] Still loaded.");
         } else {
-            _snprintf(ctx.firmwareFile, sizeof(ctx.firmwareFile) - 1u, "%s", g_drv.adapterInfo.firmwareFile);
+            char folder[300], file[64], reason[96];
+            _snprintf(folder, sizeof(folder), "%s\\firmware", g_drv.appsDir);
+            firmware = BtChipset_LoadFirmware(folder, SendHciCommandAndWaitComplete, version, file, reason);
+            if (firmware == BT_FW_MISSING || firmware == BT_FW_FAILED) {
+                EnterCriticalSection(&g_drv.lock);
+                g_drv.adapterInfo.firmwareState = firmware;
+                g_drv.adapterInfo.hciReady = false;
+                LeaveCriticalSection(&g_drv.lock);
+                SetAdapterDiagStatus("FIRMWARE", reason);
+                g_drv.adapterChangedForUi = 1;
+                if (firmware == BT_FW_MISSING) {
+                    ShowConsoleNotification(L"AnyLink 360: missing firmware in Apps\\AnyLink 360\\firmware");
+                }
+                LogError("[BT-FW] %s.", reason);
+                return false;
+            }
+            LogInfo("[BT-FW] Running rev 0x%04X, lmpSub 0x%04X.", version.hciRevision, version.lmpSubversion);
         }
-        ctx.firmwareFile[sizeof(ctx.firmwareFile) - 1u] = '\0';
-        _snprintf(ctx.reason, sizeof(ctx.reason) - 1u, "Firmware already loaded");
-        ctx.reason[sizeof(ctx.reason) - 1u] = '\0';
-        LogInfo("[BT-RECOVER] Firmware still loaded [%s]: hci=0x%02X rev=0x%04X lmpSub=0x%04X.", chipOps->name, hciVer,
-                hciRev, lmpSub);
-    } else {
-        fwOk = chipOps->load_firmware(&ctx);
     }
     EnterCriticalSection(&g_drv.lock);
-    g_drv.adapterInfo.firmwareState = ctx.firmwareState;
-    _snprintf(g_drv.adapterInfo.firmwareFile, sizeof(g_drv.adapterInfo.firmwareFile) - 1u, "%s", ctx.firmwareFile);
-    g_drv.adapterInfo.firmwareFile[sizeof(g_drv.adapterInfo.firmwareFile) - 1u] = '\0';
-    _snprintf(g_drv.adapterInfo.firmwareConfigFile, sizeof(g_drv.adapterInfo.firmwareConfigFile) - 1u,
-              "%s", ctx.firmwareConfigFile);
-    g_drv.adapterInfo.firmwareConfigFile[sizeof(g_drv.adapterInfo.firmwareConfigFile) - 1u] = '\0';
-    _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1u, "%s", ctx.reason);
-    g_drv.adapterInfo.reasonText[sizeof(g_drv.adapterInfo.reasonText) - 1u] = '\0';
+    g_drv.adapterInfo.version = version;
+    g_drv.adapterInfo.quirks = quirks;
+    g_drv.adapterInfo.firmwareState = firmware;
     LeaveCriticalSection(&g_drv.lock);
-
-    if (!fwOk) {
-        char stText[96];
-        const bool missing = (ctx.firmwareState == BTC_FW_MISSING);
-        _snprintf(stText, sizeof(stText) - 1u, "%s: %s", missing ? "FIRMWARE MISSING" : "FIRMWARE FAILED",
-                  ctx.firmwareFile[0] ? ctx.firmwareFile : "(unknown)");
-        stText[sizeof(stText) - 1u] = '\0';
-        SetAdapterDiagStatus(stText, ctx.reason[0] ? ctx.reason : "Firmware load failed");
-        EnterCriticalSection(&g_drv.lock);
-        g_drv.adapterInfo.hciReady = false;
-        LeaveCriticalSection(&g_drv.lock);
-        g_drv.adapterChangedForUi = 1;
-        if (missing) ShowConsoleNotification(L"AnyLink 360: missing firmware in Apps\\AnyLink 360\\firmware");
-        LogError("[BT-FW] %s (%s)", stText, ctx.reason);
-        return false;
-    }
-
-    if (ctx.firmwareState == BTC_FW_LOADED) {
-        if (!postFwReuse && !chipOps->post_reset(&ctx)) {
-            EnterCriticalSection(&g_drv.lock);
-            g_drv.adapterInfo.hciReady = false;
-            g_drv.adapterInfo.firmwareState = BT_FW_FAILED;
-            g_drv.adapterInfo.postHciVersion = ctx.postHciVersion;
-            g_drv.adapterInfo.postLmpVersion = ctx.postLmpVersion;
-            g_drv.adapterInfo.postHciRevision = ctx.postHciRevision;
-            g_drv.adapterInfo.postManufacturerId = ctx.postManufacturerId;
-            g_drv.adapterInfo.postLmpSubversion = ctx.postLmpSubversion;
-            _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1u,
-                      "FIRMWARE FAILED: %s", ctx.firmwareFile[0] ? ctx.firmwareFile : "(unknown)");
-            g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1u] = '\0';
-            _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1u, "%s", ctx.reason);
-            g_drv.adapterInfo.reasonText[sizeof(g_drv.adapterInfo.reasonText) - 1u] = '\0';
-            LeaveCriticalSection(&g_drv.lock);
-            g_drv.adapterChangedForUi = 1;
-            LogError("[BT-FW] Reset failed after %s: %s", ctx.firmwareFile, ctx.reason);
-            return false;
-        }
-        hciVer = ctx.postHciVersion;
-        hciRev = ctx.postHciRevision;
-        mfgId  = ctx.postManufacturerId;
-        lmpSub = ctx.postLmpSubversion;
-        const u16 preRev = g_drv.adapterInfo.preHciRevision;
-        const u16 preSub = g_drv.adapterInfo.preLmpSubversion;
-        const bool verChanged = (hciRev != preRev) || (lmpSub != preSub) ||
-                                (hciVer != g_drv.adapterInfo.preHciVersion);
-        EnterCriticalSection(&g_drv.lock);
-        g_drv.adapterInfo.hciVersion     = hciVer;
-        g_drv.adapterInfo.hciRevision    = hciRev;
-        g_drv.adapterInfo.lmpVersion     = ctx.postLmpVersion;
-        g_drv.adapterInfo.manufacturerId = mfgId;
-        g_drv.adapterInfo.lmpSubversion  = lmpSub;
-        g_drv.adapterInfo.postHciVersion = ctx.postHciVersion;
-        g_drv.adapterInfo.postLmpVersion = ctx.postLmpVersion;
-        g_drv.adapterInfo.postHciRevision = ctx.postHciRevision;
-        g_drv.adapterInfo.postManufacturerId = ctx.postManufacturerId;
-        g_drv.adapterInfo.postLmpSubversion = ctx.postLmpSubversion;
-        g_drv.adapterInfo.firmwareState  = BT_FW_LOADED;
-        _snprintf(g_drv.adapterInfo.hciVersionStr, sizeof(g_drv.adapterInfo.hciVersionStr) - 1u,
-                  "%s", HciVersionToString(hciVer));
-        g_drv.adapterInfo.hciVersionStr[sizeof(g_drv.adapterInfo.hciVersionStr) - 1u] = '\0';
-        _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1u,
-                  "INIT: firmware loaded, configuring HCI");
-        _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1u,
-                  verChanged ? "FW version changed" : "FW version unchanged (already active?)");
-        LeaveCriticalSection(&g_drv.lock);
-        LogInfo("[BT] After firmware [%s]: hci=0x%02X rev=0x%04X lmpSub=0x%04X changed=%d", chipOps->name, hciVer,
-                hciRev, lmpSub, verChanged ? 1 : 0);
-    } else {
-        EnterCriticalSection(&g_drv.lock);
-        g_drv.adapterInfo.firmwareState = BT_FW_NOT_NEEDED;
-        _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1u,
-                  "INIT: no firmware required");
-        _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1u, "%s", ctx.reason);
-        g_drv.adapterInfo.reasonText[sizeof(g_drv.adapterInfo.reasonText) - 1u] = '\0';
-        LeaveCriticalSection(&g_drv.lock);
-    }
 
     if (SendHciCommandAndWaitComplete(HCI_OP_READ_BD_ADDR_CTRL, NULL, 0, evt, evtLen, 1200) &&
         evtLen >= 12 && evt[5] == 0x00u) {
@@ -4837,7 +4540,7 @@ static bool RunHciInitializationSequenceInner() {
 
     u8 inqMode = 0x00u;
     const bool standardInquiryQuirk =
-        ((g_drv.adapterInfo.quirks & (BT_QUIRK_CSR_FAKE_CLONE | BT_QUIRK_STANDARD_INQUIRY)) != 0u);
+        ((g_drv.adapterInfo.quirks & BT_QUIRK_CSR_CLONE) != 0u);
     if (standardInquiryQuirk) {
     } else if (SendHciCommandAndWaitComplete(HCI_OP_WRITE_INQUIRY_MODE, &inqMode, 1, evt, evtLen, 1200) &&
         evtLen >= 6 && evt[5] == 0x00u) {
@@ -4857,7 +4560,7 @@ static bool RunHciInitializationSequenceInner() {
         if (reportedNum >= 2u)  ctrlAclNum = reportedNum;
         LogInfo("[BT] HCI Buffer Size: ACL=%uB x %u pkts", ctrlAclLen, ctrlAclNum);
     }
-    if ((g_drv.adapterInfo.profile.quirks & BT_QUIRK_FIXUP_BUFFER_SIZE) != 0) {
+    if ((g_drv.adapterInfo.quirks & BT_QUIRK_SMALL_BUFFER) != 0) {
         if (ctrlAclLen > 640u) ctrlAclLen = 640u;
         if (ctrlAclNum > 8u)   ctrlAclNum = 8u;
         LogInfo("[BT] Buffer size limited to %uB x %u pkts.", ctrlAclLen, ctrlAclNum);
@@ -4889,13 +4592,8 @@ static bool RunHciInitializationSequenceInner() {
     BtHid_Reset();
     g_drv.btStack.SetControllerBufferLimits(ctrlAclLen, ctrlAclNum);
     g_drv.btStack.SetBleEnabled(g_preInitBleEnabled);
-    if ((g_drv.adapterInfo.quirks & BT_QUIRK_DISABLE_BLE) != 0u) {
-        g_drv.btStack.SetBleEnabled(false);
-        LogInfo("[BLE] Off: not reliable on this chipset (%s).",
-                g_drv.adapterInfo.chipsetFamily[0] ? g_drv.adapterInfo.chipsetFamily : "generic");
-    }
     bool leSupported = false;
-    if (g_drv.btStack.IsBleEnabled() && g_drv.adapterInfo.hciVersion >= 0x06u &&
+    if (g_drv.btStack.IsBleEnabled() && g_drv.adapterInfo.version.hci >= 0x06u &&
         SendHciCommandAndWaitComplete(0x1003u, NULL, 0, evt, evtLen, 1000) && evtLen >= 14u && evt[5] == 0x00u &&
         (evt[10] & 0x40u) != 0u) {
         if (SendHciCommandAndWaitComplete(0x2002u, NULL, 0, evt, evtLen, 1000) && evtLen >= 9u && evt[5] == 0x00u) {
@@ -4927,7 +4625,6 @@ static bool RunHciInitializationSequenceInner() {
 
     EnterCriticalSection(&g_drv.lock);
     g_drv.adapterInfo.hciReady = true;
-    g_drv.adapterInfo.quirks = g_drv.adapterInfo.profile.quirks;
     _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "READY");
     g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1] = '\0';
     g_drv.adapterInfo.reasonText[0] = '\0';
@@ -5505,7 +5202,7 @@ void UsbBtDriver::SetBleEnabled(bool enabled) {
         return;
     }
     if (enabled && g_drv.adapterInfo.hciReady &&
-        ((g_drv.adapterInfo.profile.quirks & BT_QUIRK_CSR_FAKE_CLONE) != 0 || g_drv.adapterInfo.hciVersion < 0x06u)) {
+        ((g_drv.adapterInfo.quirks & BT_QUIRK_CSR_CLONE) != 0 || g_drv.adapterInfo.version.hci < 0x06u)) {
         enabled = false;
     }
     g_drv.btStack.SetBleEnabled(enabled);
@@ -5725,7 +5422,7 @@ void UsbBtDriver::WorkerThreadLoop() {
                 BtAdapterInfo snap;
                 GetAdapterInfo(snap);
                 LogInfo("[BT] Dongle attached: VID=0x%04X PID=0x%04X (%s) | EP Intr=0x%02X (%uB) | BulkIn=0x%02X(h=0x%08X) BulkOut=0x%02X(h=0x%08X)",
-                        snap.vendorId, snap.productId, snap.profile.name ? snap.profile.name : "Generico",
+                        snap.vendorId, snap.productId, BtChipset_KnownName(snap.vendorId, snap.productId) ? BtChipset_KnownName(snap.vendorId, snap.productId) : "unknown",
                         snap.intrInAddr, snap.intrInMaxPkt, snap.bulkInAddr, g_drv.bulkInHandle, snap.bulkOutAddr,
                         g_drv.bulkOutHandle);
             }
@@ -5739,8 +5436,6 @@ void UsbBtDriver::WorkerThreadLoop() {
                         g_drv.adapterInfo.vendorId = g_drv.aicSemiObsVid;
                         g_drv.adapterInfo.productId = g_drv.aicSemiObsPid;
                         g_drv.adapterInfo.devClass = g_drv.aicSemiObsDevClass;
-                        _snprintf(g_drv.adapterInfo.chipsetFamily, sizeof(g_drv.adapterInfo.chipsetFamily) - 1, "AICSemi Storage");
-                        g_drv.adapterInfo.chipsetFamily[sizeof(g_drv.adapterInfo.chipsetFamily) - 1] = '\0';
                         LeaveCriticalSection(&g_drv.lock);
                     }
                     SetAdapterDiagStatus("AICSemi dongle in storage mode (not supported)",
@@ -6443,7 +6138,6 @@ bool UsbBtDriver::Initialize() {
         g_drv.btStack.Reset();
         g_drv.sbcEncoder.Reset();
         g_drv.btStack.SetAudioQuality(g_preInitAudioQuality);
-        g_drv.hciCmdTimeoutOverrideMs = g_preInitHciCmdTimeoutMs;
         g_drv.audioCapture = m_audioCapture;
         InitializeCriticalSection(&g_drv.lock);
         g_drv.lockInit = true;
@@ -6469,7 +6163,6 @@ bool UsbBtDriver::Initialize() {
         __lwsync();
         g_bootGuardConfigured = 1;
         _snprintf(g_drv.adapterInfo.macStr, sizeof(g_drv.adapterInfo.macStr), "00:00:00:00:00:00");
-        _snprintf(g_drv.adapterInfo.hciVersionStr, sizeof(g_drv.adapterInfo.hciVersionStr), "N/A");
         g_drv.adapterInfo.matchedInterface = 0xFFu;
         g_drv.adapterInfo.firmwareState = BT_FW_NOT_ATTEMPTED;
         _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "NO ADAPTER");
@@ -6876,19 +6569,8 @@ int UsbBtDriver::GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount)
     return copied;
 }
 
-bool UsbBtDriver::ConsumeAdapterStateChanged(DetectedBtDevice& outDev) {
-    if (InterlockedExchange(&g_drv.adapterChangedForUi, 0) == 0) {
-        return false;
-    }
-    BtAdapterInfo info;
-    GetAdapterInfo(info);
-    memset(&outDev, 0, sizeof(outDev));
-    outDev.connected = info.usbAttached;
-    outDev.vendorId  = info.vendorId;
-    outDev.productId = info.productId;
-    outDev.usbPort   = 0;
-    outDev.profile   = info.profile;
-    return true;
+bool UsbBtDriver::ConsumeUnplugged() {
+    return InterlockedExchange(&g_drv.adapterChangedForUi, 0) != 0 && !g_drv.adapterInfo.usbAttached;
 }
 
 void UsbdDpc_QueueAsync(void* dev, void* trb) {

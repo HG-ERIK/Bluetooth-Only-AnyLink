@@ -1,7 +1,6 @@
 #pragma once
 
-#include "bt_chipset_db.h"
-#include "usb_bt_detector.h"
+#include "bt_chipset.h"
 
 #include <xtl.h>
 
@@ -44,14 +43,6 @@ struct BtDiscoveredDevice {
     u8   bleAddrType;
 };
 
-enum BtFirmwareState {
-    BT_FW_NOT_ATTEMPTED = 0,
-    BT_FW_NOT_NEEDED    = 1,
-    BT_FW_LOADED        = 2,
-    BT_FW_MISSING       = 3,
-    BT_FW_FAILED        = 4
-};
-
 enum BtDetectSource {
     BT_DETECT_NONE      = 0,
     BT_DETECT_CLASS     = 1,
@@ -64,15 +55,9 @@ struct BtAdapterInfo {
     bool hciReady;
     u16  vendorId;
     u16  productId;
-    BtAdapterProfile profile;
-    u8   hciVersion;
-    u16  hciRevision;
-    u8   lmpVersion;
-    u16  manufacturerId;
-    u16  lmpSubversion;
+    BtVersion version;
     u8   bdAddr[6];
     char macStr[18];
-    char hciVersionStr[24];
 
     u8   matchedInterface;
     u8   matchedAltSetting;
@@ -91,18 +76,7 @@ struct BtAdapterInfo {
     u16  bulkOutMaxPkt;
 
     u8   firmwareState;
-    u8   preHciVersion;
-    u8   postHciVersion;
-    u8   postLmpVersion;
-    u16  preHciRevision;
-    u16  preLmpSubversion;
-    u16  postHciRevision;
-    u16  postManufacturerId;
-    u16  postLmpSubversion;
     u32  quirks;
-    char chipsetFamily[24];
-    char firmwareFile[64];
-    char firmwareConfigFile[64];
     char statusText[96];
     char reasonText[96];
 };
@@ -149,7 +123,7 @@ public:
 void GetAdapterInfo(BtAdapterInfo& outInfo) const;
     int  GetDiscoveredDevices(BtDiscoveredDevice* outList, int maxCount) const;
 
-    bool ConsumeAdapterStateChanged(DetectedBtDevice& outDev);
+    bool ConsumeUnplugged();
 
     void WorkerThreadLoop();
 

@@ -226,8 +226,7 @@ void TickAutoConnect(DWORD now) {
     static int   s_padCursor = 0;
     static bool  s_tried = false;
 
-    DetectedBtDevice adapter;
-    const bool unplugged = g_bt.ConsumeAdapterStateChanged(adapter) && !adapter.connected;
+    const bool unplugged = g_bt.ConsumeUnplugged();
     if (InterlockedExchange(&g_restartAutoConnect, 0) != 0 || unplugged) {
         s_failures = 0;
         s_tried = false;

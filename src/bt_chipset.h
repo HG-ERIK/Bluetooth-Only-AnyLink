@@ -1,78 +1,41 @@
 #pragma once
 
-#include "bt_chipset_db.h"
+#include <xtl.h>
 
-enum BtChipsetFamilyId {
-    BTCHIP_GENERIC = 0,
-    BTCHIP_CSR,
-    BTCHIP_ACTIONS,
-    BTCHIP_BARROT,
-    BTCHIP_REALTEK,
-    BTCHIP_BROADCOM,
-    BTCHIP_INTEL,
-    BTCHIP_MEDIATEK
+typedef unsigned char  u8;
+typedef unsigned short u16;
+typedef unsigned int   u32;
+
+enum BtQuirkFlags {
+    BT_QUIRK_CSR_CLONE    = 1 << 0,
+    BT_QUIRK_SMALL_BUFFER = 1 << 1, // reports larger buffers than it has
+    BT_QUIRK_SLOW         = 1 << 2,
+    BT_QUIRK_REALTEK      = 1 << 3  // needs its firmware after every power-up
 };
 
-enum BtChipsetFwState {
-    BTC_FW_NOT_ATTEMPTED = 0,
-    BTC_FW_NOT_NEEDED    = 1,
-    BTC_FW_LOADED        = 2,
-    BTC_FW_MISSING       = 3,
-    BTC_FW_FAILED        = 4
+enum BtFirmwareState {
+    BT_FW_NOT_ATTEMPTED = 0,
+    BT_FW_NOT_NEEDED,
+    BT_FW_LOADED,
+    BT_FW_MISSING,
+    BT_FW_FAILED
 };
 
-struct BtChipsetContext {
-    u16  vendorId;
-    u16  productId;
-    u8   hciVersion;
-    u8   lmpVersion;
-    u16  hciRevision;
-    u16  manufacturerId;
-    u16  lmpSubversion;
-
-    u8   postHciVersion;
-    u8   postLmpVersion;
-    u16  postHciRevision;
-    u16  postManufacturerId;
-    u16  postLmpSubversion;
-
-    u32  quirks;
-    const char* appsDir;
-
-    u8   familyId;
-    char familyName[24];
-
-    u8   firmwareState;
-    bool firmwareRequired;
-    char firmwareFile[64];
-    char firmwareConfigFile[64];
-    char reason[96];
-
-    bool (*sendHciCmdWait)(void* user, u16 opcode, const u8* params, u8 paramLen,
-                           u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs);
-    bool (*sendHciBulkOut)(void* user, u16 opcode, const u8* params, u8 paramLen);
-    bool (*sendHciCmdWaitVendor)(void* user, u16 opcode, const u8* params, u8 paramLen, u8 expectedEvt,
-                                 u8 expectedSubOp, u8* outEvt, u16 outCap, u16* outLen, u32 timeoutMs);
-    void (*delayMs)(void* user, u32 ms);
-    void* user;
+struct BtVersion {
+    u8  hci;
+    u8  lmp;
+    u16 hciRevision;
+    u16 manufacturer;
+    u16 lmpSubversion;
 };
 
-struct BtChipsetOps {
-    const char* name;
-    bool (*match)(const BtChipsetContext* ctx);
-    void (*apply_quirks)(BtChipsetContext* ctx);
-    bool (*load_firmware)(BtChipsetContext* ctx);
-    bool (*post_reset)(BtChipsetContext* ctx);
-};
+// Sends one HCI command and waits for its Command Complete event.
+typedef bool (*BtSendCommand)(u16 opcode, const u8* params, u8 paramLen, u8* evt, u16& evtLen, DWORD timeoutMs);
 
-extern const BtChipsetOps kBtChipsetRealtek;
-extern const BtChipsetOps kBtChipsetGenericQuirks;
+const char* BtChipset_KnownName(u16 vid, u16 pid); // NULL when the dongle is not in the list
+u32  BtChipset_Quirks(u16 vid, u16 pid, u16 manufacturer);
+bool BtChipset_ReadVersion(BtSendCommand send, BtVersion& out);
+bool BtChipset_HasFirmware(const BtVersion& v); // the dongle already runs a loaded firmware
 
-const BtChipsetOps* BtChipset_Select(const BtChipsetContext* ctx);
-
-bool BtChipset_VerifyPostReset(BtChipsetContext* ctx);
-
-bool BtChipset_SendHciWait(BtChipsetContext* ctx, u16 opcode, const u8* params, u8 plen,
-                           u8* evt, u16 evtCap, u16* evtLen, u32 timeoutMs);
-u16  BtChipset_Le16(const u8* p);
-u32  BtChipset_Le32(const u8* p);
+// Loads <folder>\<file> and restarts the dongle. Fills v, the file name and, on failure, the reason.
+BtFirmwareState BtChipset_LoadFirmware(const char* folder, BtSendCommand send, BtVersion& v, char file[64], char reason[96]);

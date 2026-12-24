@@ -1,6 +1,6 @@
 #pragma once
 
-#include "bt_chipset_db.h"
+#include "bt_chipset.h"
 
 enum HidKind {
     HID_KIND_NONE     = 0,

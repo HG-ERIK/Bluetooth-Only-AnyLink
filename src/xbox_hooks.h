@@ -3,7 +3,7 @@
 #include <xtl.h>
 #include <ppcintrinsics.h>
 
-#include "bt_chipset_db.h"
+#include "bt_chipset.h"
 
 struct TrampolineHookRecord {
     u32* targetAddress;
