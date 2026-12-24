@@ -687,8 +687,7 @@ void BtStack::PromoteActiveAclToHid(u16 aclHandle, const u8* firstSigData, u16 f
     const int mIdx = FindSavedMetaSlot(peerAddr);
     if (mIdx >= 0) {
         if (peerName[0] == '\0' && m_savedMeta[mIdx].name[0] != '\0') {
-            _snprintf(peerName, sizeof(peerName) - 1, "%s", m_savedMeta[mIdx].name);
-            peerName[sizeof(peerName) - 1] = '\0';
+            _snprintf_s(peerName, _TRUNCATE, "%s", m_savedMeta[mIdx].name);
         }
         if (peerCod == 0u && m_savedMeta[mIdx].cod != 0u) {
             peerCod = m_savedMeta[mIdx].cod;
@@ -1298,8 +1297,7 @@ void BtStack::OnHciEvent(const u8* evt, u16 len) {
                                 memcpy(m_target.bdAddr, &evt[5], 6);
                                 memcpy(m_target.macStr, macStr, sizeof(m_target.macStr));
                                 if (useName[0] != '\0') {
-                                    _snprintf(m_target.name, sizeof(m_target.name) - 1, "%s", useName);
-                                    m_target.name[sizeof(m_target.name) - 1] = '\0';
+                                    _snprintf_s(m_target.name, _TRUNCATE, "%s", useName);
                                 }
                                 m_target.classOfDevice = cod;
                             }

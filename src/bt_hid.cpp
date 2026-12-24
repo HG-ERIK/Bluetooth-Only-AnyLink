@@ -177,11 +177,9 @@ static void PushPairedDevice(const BtHidSlot& s) {
     }
     BtHidPairedItem& it = g_pairedRing[g_pairedHead];
     memcpy(it.bdAddr, s.bdAddr, 6);
-    _snprintf(it.macStr, sizeof(it.macStr) - 1, "%s", s.macStr);
-    it.macStr[sizeof(it.macStr) - 1] = '\0';
+    _snprintf_s(it.macStr, _TRUNCATE, "%s", s.macStr);
     const char* useName = (s.remoteName[0] != '\0') ? s.remoteName : s.displayName;
-    _snprintf(it.name, sizeof(it.name) - 1, "%s", useName ? useName : s.macStr);
-    it.name[sizeof(it.name) - 1] = '\0';
+    _snprintf_s(it.name, _TRUNCATE, "%s", useName ? useName : s.macStr);
     it.cod = (s.classOfDevice != 0u) ? s.classOfDevice : 0x002508u;
     g_pairedHead = next;
 }
@@ -1239,12 +1237,10 @@ int BtHid_OnAclConnected(u16 aclHandle, const u8 bdAddr[6], const char* macStr,
     s.sdpTxId       = 1u;
     if (bdAddr) memcpy(s.bdAddr, bdAddr, 6);
     if (macStr) {
-        _snprintf(s.macStr, sizeof(s.macStr) - 1, "%s", macStr);
-        s.macStr[sizeof(s.macStr) - 1] = '\0';
+        _snprintf_s(s.macStr, _TRUNCATE, "%s", macStr);
     }
     if (name) {
-        _snprintf(s.remoteName, sizeof(s.remoteName) - 1, "%s", name);
-        s.remoteName[sizeof(s.remoteName) - 1] = '\0';
+        _snprintf_s(s.remoteName, _TRUNCATE, "%s", name);
     }
 
     InferProfileFromName(s.remoteName, s.info);
@@ -1569,8 +1565,7 @@ void BtHid_OnRemoteName(const u8 bdAddr[6], const char* name) {
         if (s.active == 0) continue;
         if (memcmp(s.bdAddr, bdAddr, 6) != 0) continue;
 
-        _snprintf(s.remoteName, sizeof(s.remoteName) - 1, "%s", name);
-        s.remoteName[sizeof(s.remoteName) - 1] = '\0';
+        _snprintf_s(s.remoteName, _TRUNCATE, "%s", name);
 
         HidDeviceInfo byName;
         InferProfileFromName(s.remoteName, byName);

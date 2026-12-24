@@ -360,8 +360,7 @@ static HidUsbSlot* SlotFromTrb(void* trb) {
 }
 
 static void SetError(HidUsbSlot& s, const char* msg) {
-    _snprintf(s.lastError, sizeof(s.lastError) - 1, "%s", msg);
-    s.lastError[sizeof(s.lastError) - 1] = '\0';
+    _snprintf_s(s.lastError, _TRUNCATE, "%s", msg);
     s.notifyFailed = 1;
 }
 
@@ -1796,10 +1795,8 @@ static void FillStatus(HidUsbSlot& s, HidUsbStatus& out) {
     ReadPadSnapshot(s, out.pad);
     memcpy(&out.keyboard, &s.keyboard, sizeof(out.keyboard));
     memcpy(&out.mouse, &s.mouse, sizeof(out.mouse));
-    _snprintf(out.name, sizeof(out.name) - 1, "%s", s.name);
-    out.name[sizeof(out.name) - 1] = '\0';
-    _snprintf(out.lastError, sizeof(out.lastError) - 1, "%s", s.lastError);
-    out.lastError[sizeof(out.lastError) - 1] = '\0';
+    _snprintf_s(out.name, _TRUNCATE, "%s", s.name);
+    _snprintf_s(out.lastError, _TRUNCATE, "%s", s.lastError);
 
     int count = 0;
     int pads = 0;

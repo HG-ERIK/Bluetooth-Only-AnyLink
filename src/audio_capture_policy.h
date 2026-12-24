@@ -35,8 +35,4 @@ struct AudioCapturePolicy {
         if (ExceededCapacity(writePos, readPos, safeCapacityShorts)) return 0u;
         return Available(writePos, readPos) / 2u;
     }
-
-    static bool ShouldWriteCaptureRing(bool captureActive) {
-        return captureActive;
-    }
 };

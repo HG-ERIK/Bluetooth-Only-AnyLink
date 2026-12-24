@@ -14,7 +14,8 @@ static const u32 ORD_XAUDIO_MEC_CAPTURE    = 802u;
 static const u32 kAudioRingShorts = static_cast<u32>(kAudioRingStereoSamples) * 2u;
 
 typedef void (*PfnMecCallback)(PVOID pContext);
-typedef struct _XAUDIO_MEC_CLIENT_DESC {
+typedef struct _XAUDIO_MEC_CLIENT_DESC { // read by the kernel
+    PfnMecCallback pCallback;
     PVOID          pContext;
 } XAUDIO_MEC_CLIENT_DESC;
 
@@ -24,8 +25,6 @@ typedef LONG (*FnMecCapture)(PVOID hClient, PVOID pBuffer);
 
 namespace {
 __declspec(align(128)) static float g_mecFrame[kAudioInputChannels * kAudioFrameSamples];
-
-static short g_mecMixed[kAudioFrameSamples * 2];
 
 struct AudioCaptureState {
     volatile LONG mecActive;
@@ -52,6 +51,47 @@ struct AudioCaptureState {
 };
 
 static AudioCaptureState g_audio;
+
+static inline float Sample(int channel, int i) {
+    const float v = g_mecFrame[channel * kAudioFrameSamples + i];
+    if (v >= -1.0f && v <= 1.0f) return v;
+    return v > 1.0f ? 1.0f : v < -1.0f ? -1.0f : 0.0f; // 0 for NaN
+}
+
+static inline float SoftLimit(float x) {
+    const float over = fabsf(x) - 0.90f;
+    if (over <= 0.0f) return x;
+    const float y = 0.90f + 0.09f * over / (0.09f + over);
+    return x < 0.0f ? -y : y;
+}
+
+// Called by the kernel for every 256-sample frame. Nothing in this code calls it directly.
+static void MecAudioCallback(PVOID) {
+    InterlockedIncrement(&g_audio.inCallback);
+    __try {
+        if (g_audio.mecActive && g_audio.mecHandle &&
+            reinterpret_cast<FnMecCapture>(g_audio.pMecCapture)(g_audio.mecHandle, g_mecFrame) >= 0) {
+            ++g_audio.capturedFrames;
+            const float scale = g_audio.muted ? 0.0f : g_audio.volumePercent * 327.67f;
+            const u32 w = static_cast<u32>(g_audio.writePos);
+            int peak = 0;
+            for (int i = 0; i < kAudioFrameSamples; ++i) {
+                const float centre = 0.70710678f * Sample(2, i) + 0.35f * Sample(3, i);
+                for (int side = 0; side < 2; ++side) {
+                    const float mix = Sample(side, i) + centre + 0.5f * Sample(4 + side, i);
+                    const int v = static_cast<int>(SoftLimit(mix * 0.82f) * scale);
+                    g_audio.ring[(w + i * 2 + side) & (kAudioRingShorts - 1u)] = static_cast<short>(v);
+                    if (abs(v) > peak) peak = abs(v);
+                }
+            }
+            g_audio.peakLevel = peak;
+            __lwsync();
+            g_audio.writePos = static_cast<LONG>(w + kAudioFrameSamples * 2);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    InterlockedDecrement(&g_audio.inCallback);
+}
 }
 
 AudioCapture::AudioCapture() {
@@ -89,6 +129,7 @@ bool AudioCapture::Initialize() {
         }
 
         XAUDIO_MEC_CLIENT_DESC desc;
+        desc.pCallback = MecAudioCallback;
         desc.pContext  = NULL;
         g_audio.mecHandle = NULL;
 

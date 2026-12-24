@@ -285,8 +285,6 @@ struct DriverGlobalState {
     volatile LONG        deviceAttachLock;
     volatile LONG        attachedViaColdBoot;
     volatile LONG        coldBootProbeActive;
-    u8                   learnedCtrl;
-    u8                   learnedPort;
     volatile LONG        xinObsSig;
     volatile LONG        aicSemiObsSig;
     volatile LONG        aicSemiObsPending;
@@ -343,7 +341,6 @@ struct DriverGlobalState {
     __declspec(align(128)) UsbTrb        closeTrb;
 
     __declspec(align(128)) u8 cmdBuf[384];
-    __declspec(align(128)) u8 cmdBulkBuf[264];
     __declspec(align(128)) u8 cfgDescBuf[512];
     __declspec(align(128)) u8 intrRxChunk[128];
     __declspec(align(128)) u8 bulkRxBuf[512];
@@ -2121,8 +2118,7 @@ static LONG OnCloseCompleteCb(void* /*trb*/, LONG /*status*/) {
         g_drv.adapterInfo.hciReady = false;
         g_drv.adapterInfo.matchedInterface = 0xFFu;
         g_drv.adapterInfo.firmwareState = BT_FW_NOT_ATTEMPTED;
-        _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "NO ADAPTER");
-        g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1] = '\0';
+        _snprintf_s(g_drv.adapterInfo.statusText, _TRUNCATE, "NO ADAPTER");
         g_drv.adapterInfo.reasonText[0] = '\0';
         g_drv.intrArmed = 0;
         g_drv.intrDepth = 0;
@@ -2440,10 +2436,8 @@ static bool AttachUsbDeviceInternal(void* device, bool fromUsbdAddDevice, bool* 
         g_drv.adapterInfo.quirks           = BtChipset_Quirks(vid, pid, 0u);
         g_drv.adapterInfo.firmwareState    = BT_FW_NOT_ATTEMPTED;
         memset(&g_drv.adapterInfo.version, 0, sizeof(g_drv.adapterInfo.version));
-        _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "INIT: USB attached");
-        g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1] = '\0';
-        _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1, "Waiting HCI initialization");
-        g_drv.adapterInfo.reasonText[sizeof(g_drv.adapterInfo.reasonText) - 1] = '\0';
+        _snprintf_s(g_drv.adapterInfo.statusText, _TRUNCATE, "INIT: USB attached");
+        _snprintf_s(g_drv.adapterInfo.reasonText, _TRUNCATE, "Waiting HCI initialization");
         _snprintf(g_drv.adapterInfo.macStr, sizeof(g_drv.adapterInfo.macStr), "00:00:00:00:00:00");
 
         g_drv.adapterInfo.intrInAddr     = intrEp->bEndpointAddress;
@@ -3032,12 +3026,10 @@ static void SetAdapterDiagStatus(const char* statusText, const char* reasonText)
     if (!g_drv.lockInit) return;
     EnterCriticalSection(&g_drv.lock);
     if (statusText) {
-        _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "%s", statusText);
-        g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1] = '\0';
+        _snprintf_s(g_drv.adapterInfo.statusText, _TRUNCATE, "%s", statusText);
     }
     if (reasonText) {
-        _snprintf(g_drv.adapterInfo.reasonText, sizeof(g_drv.adapterInfo.reasonText) - 1, "%s", reasonText);
-        g_drv.adapterInfo.reasonText[sizeof(g_drv.adapterInfo.reasonText) - 1] = '\0';
+        _snprintf_s(g_drv.adapterInfo.reasonText, _TRUNCATE, "%s", reasonText);
     }
     LeaveCriticalSection(&g_drv.lock);
 }
@@ -4312,7 +4304,7 @@ static bool RunHciInitializationSequenceInner() {
             static const u8 kDisableLeScan[2] = { 0x00u, 0x00u };
             SubmitHciCommandEp0(0x200Cu, kDisableLeScan, 2u, 600u);
             Sleep(50u);
-            const bool dropOk = SubmitHciCommandEp0(0xFC66u, NULL, 0u, 600u);
+            SubmitHciCommandEp0(0xFC66u, NULL, 0u, 600u);
 
             Sleep(250u);
             FlushHciEvents();
@@ -4625,8 +4617,7 @@ static bool RunHciInitializationSequenceInner() {
 
     EnterCriticalSection(&g_drv.lock);
     g_drv.adapterInfo.hciReady = true;
-    _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "READY");
-    g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1] = '\0';
+    _snprintf_s(g_drv.adapterInfo.statusText, _TRUNCATE, "READY");
     g_drv.adapterInfo.reasonText[0] = '\0';
     LeaveCriticalSection(&g_drv.lock);
     g_drv.hciInitRetries = 0;
@@ -5123,21 +5114,16 @@ void UsbBtDriver::SetAppsDir(const char* appsDir) {
     previous[0] = '\0';
     updated[0] = '\0';
     if (appsDir) {
-        _snprintf(updated, sizeof(updated) - 1, "%s", appsDir);
-        updated[sizeof(updated) - 1] = '\0';
+        _snprintf_s(updated, _TRUNCATE, "%s", appsDir);
     }
     if (g_drv.lockInit) {
         EnterCriticalSection(&g_drv.lock);
-        _snprintf(previous, sizeof(previous) - 1, "%s", g_drv.appsDir);
-        previous[sizeof(previous) - 1] = '\0';
-        _snprintf(g_drv.appsDir, sizeof(g_drv.appsDir) - 1, "%s", updated);
-        g_drv.appsDir[sizeof(g_drv.appsDir) - 1] = '\0';
+        _snprintf_s(previous, _TRUNCATE, "%s", g_drv.appsDir);
+        _snprintf_s(g_drv.appsDir, _TRUNCATE, "%s", updated);
         LeaveCriticalSection(&g_drv.lock);
     } else {
-        _snprintf(previous, sizeof(previous) - 1, "%s", g_drv.appsDir);
-        previous[sizeof(previous) - 1] = '\0';
-        _snprintf(g_drv.appsDir, sizeof(g_drv.appsDir) - 1, "%s", updated);
-        g_drv.appsDir[sizeof(g_drv.appsDir) - 1] = '\0';
+        _snprintf_s(previous, _TRUNCATE, "%s", g_drv.appsDir);
+        _snprintf_s(g_drv.appsDir, _TRUNCATE, "%s", updated);
     }
     if (strcmp(previous, updated) != 0) {
         g_drv.coldState = COLD_IDLE;
@@ -6165,8 +6151,7 @@ bool UsbBtDriver::Initialize() {
         _snprintf(g_drv.adapterInfo.macStr, sizeof(g_drv.adapterInfo.macStr), "00:00:00:00:00:00");
         g_drv.adapterInfo.matchedInterface = 0xFFu;
         g_drv.adapterInfo.firmwareState = BT_FW_NOT_ATTEMPTED;
-        _snprintf(g_drv.adapterInfo.statusText, sizeof(g_drv.adapterInfo.statusText) - 1, "NO ADAPTER");
-        g_drv.adapterInfo.statusText[sizeof(g_drv.adapterInfo.statusText) - 1] = '\0';
+        _snprintf_s(g_drv.adapterInfo.statusText, _TRUNCATE, "NO ADAPTER");
         g_drv.adapterInfo.reasonText[0] = '\0';
         g_drv.matchedInterface = 0xFFu;
         g_drv.matchedAltSetting = 0u;
@@ -6372,8 +6357,7 @@ void UsbBtDriver::DisconnectActiveDevice() {
 
 void UsbBtDriver::DisconnectControllerByMac(const char* macStr) {
     if (!macStr || macStr[0] == '\0') return;
-    _snprintf(g_drv.pendingDisconnectMac, sizeof(g_drv.pendingDisconnectMac) - 1, "%s", macStr);
-    g_drv.pendingDisconnectMac[sizeof(g_drv.pendingDisconnectMac) - 1] = '\0';
+    _snprintf_s(g_drv.pendingDisconnectMac, _TRUNCATE, "%s", macStr);
     g_drv.disconnectMacRequested = 1;
 }
 

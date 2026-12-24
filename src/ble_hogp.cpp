@@ -544,12 +544,10 @@ bool BleHogp_StartConnect(const u8 addr[6], u8 addrType, bool isSteam, const cha
     g_connectElapsedMs = 0u;
     g_reports = 0u;
     if (peerName && peerName[0] != '\0') {
-        _snprintf(g_peerName, sizeof(g_peerName) - 1u, "%s", peerName);
-        g_peerName[sizeof(g_peerName) - 1u] = '\0';
+        _snprintf_s(g_peerName, _TRUNCATE, "%s", peerName);
     } else {
-        _snprintf(g_peerName, sizeof(g_peerName) - 1u, "%s",
+        _snprintf_s(g_peerName, _TRUNCATE, "%s",
                   isSteam ? "Steam Controller (BLE)" : "Xbox Wireless Controller (BLE)");
-        g_peerName[sizeof(g_peerName) - 1u] = '\0';
     }
     g_state = BLE_CONNECTING;
 
